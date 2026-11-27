@@ -74,7 +74,7 @@ class ReadNodeSourcesPass:
         )
         source = self._locate_source()
         if source.is_dir():
-            paths = sorted(source.rglob("*.rs"))
+            paths = sorted(path for path in source.rglob("*.rs") if not path.stem.endswith("_tests"))
         else:
             paths = [source]
         dtos = []
@@ -185,10 +185,36 @@ class StripDomainAdaptersPass:
         outputs = []
         for source in sources:
             content = self._strip_domain_from_impls(source.content)
+            content = self._strip_builders(content)
+            content = re.sub(r"#\[cfg\(test\)\]\s*mod \w+_tests\s*;", "", content)
             if source.source_path.name == "swap.rs":
                 content = content.split("#[cfg(test)]", 1)[0]
-            outputs.append(replace(source, content=content.rstrip()))
+            outputs.append(replace(source, content="\n".join(line.rstrip() for line in content.splitlines()).rstrip()))
         return tuple(outputs)
+
+    @staticmethod
+    def _strip_builders(content: str) -> str:
+        content = re.sub(r"^use derive_builder::Builder;\n", "", content, flags=re.M)
+
+        def derive(match: re.Match) -> str:
+            traits = [trait.strip() for trait in match[1].split(",")]
+            traits = [trait for trait in traits if trait not in ("Builder", "derive_builder::Builder") and trait]
+            return "#[derive(" + ", ".join(traits) + ")]" if traits else ""
+
+        content = re.sub(r"#\[derive\(([^)]*)\)\]", derive, content)
+        content = re.sub(r"#\[builder(?:_struct_attr)?\([\s\S]*?\)\]\s*", "", content)
+        # DTO builder-only impls contain one default-constructor method. Keep other impls.
+        content = re.sub(
+            r"impl \w+ \{\s*(?:///[^\n]*\n\s*)*"
+            r"pub fn builder\(\)\s*->\s*\w+\s*\{[^{}]*\}\s*\}",
+            "", content,
+        )
+        content = re.sub(
+            r"pub use ([^;]+);",
+            lambda match: re.sub(r"\b\w+Builder(?:Error)?\s*,?", "", match[0]),
+            content,
+        )
+        return content
 
     @staticmethod
     def _strip_domain_from_impls(content: str) -> str:

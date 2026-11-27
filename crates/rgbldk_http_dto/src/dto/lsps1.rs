@@ -188,8 +188,10 @@ pub struct Lsps1RgbOrderCreateRequest {
 	/// Asset units the LSP provides on its side (leased inbound asset liquidity).
 	#[serde(with = "serde_u64_decimal_string")]
 	pub lsp_asset_balance: u64,
-	/// Asset units on this node's side of the new channel. Buying assets with the channel is not
-	/// supported yet: omit it or send 0. Any other value is rejected.
+	/// Asset units bought onto this node's side of the new channel, priced as `asset_sale_sat`.
+	/// At most the LSP's `max_client_asset_balance`. A non-zero value needs `client_balance_sat`
+	/// to cover this node's channel reserve plus a small spendable amount; the LSP rejects the
+	/// order otherwise. Omit or send `"0"` to buy nothing.
 	#[serde(default, with = "serde_u64_decimal_string")]
 	pub client_asset_balance: u64,
 	#[serde(with = "serde_u64_decimal_string")]
@@ -320,7 +322,7 @@ pub struct Lsps1AssetPricingDto {
 	pub min_lsp_asset_balance: u64,
 	#[serde(with = "serde_u64_decimal_string")]
 	pub max_lsp_asset_balance: u64,
-	/// Must be 0 for now: client-side asset buy-out is not offered yet.
+	/// Largest asset amount a client may buy onto its side of a channel. `0` sells nothing.
 	#[serde(with = "serde_u64_decimal_string")]
 	pub max_client_asset_balance: u64,
 	/// Consignment endpoint used when opening channels of this asset.

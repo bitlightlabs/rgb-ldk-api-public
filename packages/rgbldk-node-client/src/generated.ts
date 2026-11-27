@@ -48,6 +48,35 @@ export class RgbLdkNodeClient {
     return JSON.parse(text) as T;
   }
 
+  async getJsonWithHeaders<T>(path: string): Promise<{ data: T; headers: Headers }> {
+    const url = `${this.baseUrl}${path.startsWith("/") ? "" : "/"}${path}`;
+    const headers = await this.authHeader();
+    const res = await this.fetchImpl(url, { method: "GET", headers });
+    const text = await res.text();
+
+    if (!res.ok) {
+      throw new HttpError(res.status, text);
+    }
+
+    return { data: JSON.parse(text) as T, headers: res.headers };
+  }
+
+  async putJson<B, T>(path: string, body: B): Promise<T> {
+    const url = `${this.baseUrl}${path.startsWith("/") ? "" : "/"}${path}`;
+    const headers = {
+      "content-type": "application/json",
+      ...(await this.authHeader()),
+    };
+    const res = await this.fetchImpl(url, { method: "PUT", headers, body: JSON.stringify(body) });
+    const text = await res.text();
+
+    if (!res.ok) {
+      throw new HttpError(res.status, text);
+    }
+
+    return JSON.parse(text) as T;
+  }
+
   async postJson<B, T>(path: string, body: B): Promise<T> {
     const url = `${this.baseUrl}${path.startsWith("/") ? "" : "/"}${path}`;
     const headers = {

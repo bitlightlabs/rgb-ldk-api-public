@@ -282,7 +282,7 @@
 ### PUT `/api/v1/lsps1/pricing`
 
 * **Summary:** Update service pricing
-* **Description:** Validates, persists, and applies a new pricing config; new orders are priced with it immediately. Every asset entry needs a `color_context` (consignment endpoint) and `max_client_asset_balance` must be 0 for now.
+* **Description:** Validates, persists, and applies a new pricing config; new orders are priced with it immediately. Every asset entry needs a `color_context` (consignment endpoint). `max_client_asset_balance` is the most a client may buy onto its side; `0` sells nothing.
 * **Request Body:** `Lsps1PricingDto`
 * **Response (200):** `Lsps1PricingDto`
 
@@ -446,6 +446,153 @@
 * **Description:** Returns readiness details for the node runtime and P2P listener.
 * **Response (200):** `OkResponse`
 * **Response (503):** `OkResponse`
+
+### POST `/api/v1/rfq/buy/prepare`
+
+* **Summary:** Prepare an RFQ buy
+* **Description:** Creates local invoice material for an RGB receive. The client supplies a ceiling, not the maker price. No invoice is published.
+* **Request Body:** `RfqPrepareBuyRequest`
+* **Response (200):** `RfqBuyPreparationDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+
+### POST `/api/v1/rfq/buy/{execution_id}/confirm`
+
+* **Summary:** Confirm a buy quote
+* **Description:** Arms the quoted maker before invoice publication. The ordinary payer must route the final hop through that maker. If the recipient also has a public BTC channel, the payer may need a last-hop constraint to keep the quoted maker on the route.
+* **Response (200):** `RfqExecutionDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+* **Response (410):** `RfqErrorDto`
+* **Response (502):** `RfqErrorDto`
+* **Response (503):** `RfqErrorDto`
+
+### GET `/api/v1/rfq/buy/{execution_id}/invoice`
+
+* **Summary:** Read the published buy invoice
+* **Description:** Returns the original ordinary BOLT11 with the quoted maker route hint. A recipient with a separate public BTC path can also be reached directly by ordinary routers. In that topology the payer must select the quoted maker as its last hop, for example using LND last_hop_pubkey, so payment reaches the authorized RGB conversion path.
+* **Response (200):** `RfqBuyInvoiceDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+* **Response (410):** `RfqErrorDto`
+
+### POST `/api/v1/rfq/buy/{execution_id}/quote`
+
+* **Summary:** Request a maker quote
+* **Response (200):** `RfqExecutionDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+* **Response (410):** `RfqErrorDto`
+* **Response (503):** `RfqErrorDto`
+
+### GET `/api/v1/rfq/executions`
+
+* **Summary:** List RFQ executions
+* **Description:** Returns stored RFQ executions in deterministic ascending execution_id order. Supports optional filtering and keyset cursor pagination; when more results exist, the `X-Next-Cursor` response header carries the next cursor.
+* **Response (200):** `RfqExecutionDto[]`
+* **Response (400):** `RfqErrorDto`
+
+### GET `/api/v1/rfq/executions/{execution_id}`
+
+* **Summary:** Read one RFQ execution
+* **Response (200):** `RfqExecutionDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+
+### POST `/api/v1/rfq/executions/{execution_id}/cancel`
+
+* **Summary:** Cancel an unstarted RFQ execution
+* **Response (200):** `RfqExecutionDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+* **Response (503):** `RfqErrorDto`
+
+### POST `/api/v1/rfq/executions/{execution_id}/reconcile`
+
+* **Summary:** Reconcile an RFQ execution
+* **Response (200):** `RfqReconciliationDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (502):** `RfqErrorDto`
+* **Response (503):** `RfqErrorDto`
+
+### GET `/api/v1/rfq/maker/policy`
+
+* **Summary:** Read the active RFQ maker pricing policy
+* **Description:** Returns the current per-asset and fallback bid/ask RFQ maker pricing policy, or enabled=false with policy=null when maker quoting is disabled.
+* **Response (200):** `RfqMakerPolicyResponse`
+* **Response (500):** `RfqErrorDto`
+
+### PUT `/api/v1/rfq/maker/policy`
+
+* **Summary:** Update or clear the active RFQ maker pricing policy
+* **Description:** Atomically replaces the live RFQ maker pricing policy, or clears it when policy is null.
+* **Request Body:** `RfqSetMakerPolicyRequest`
+* **Response (200):** `RfqMakerPolicyResponse`
+* **Response (400):** `RfqErrorDto`
+
+### POST `/api/v1/rfq/sell/prepare`
+
+* **Summary:** Prepare an RGB-to-BTC sell from the original merchant invoice
+* **Request Body:** `RfqSellPrepareRequest`
+* **Response (200):** `RfqSellPreparationDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+
+### POST `/api/v1/rfq/sell/{execution_id}/confirm`
+
+* **Summary:** Confirm the sell quote and arm the maker tail
+* **Response (200):** `RfqExecutionDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+* **Response (410):** `RfqErrorDto`
+* **Response (502):** `RfqErrorDto`
+* **Response (503):** `RfqErrorDto`
+
+### GET `/api/v1/rfq/sell/{execution_id}/context`
+
+* **Summary:** Show R, C, B, F, the conversion principal, and the fee bearer
+* **Response (200):** `RfqSellPaymentContextDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+
+### POST `/api/v1/rfq/sell/{execution_id}/execute`
+
+* **Summary:** Submit the sealed RGB-to-BTC route once
+* **Response (200):** `RfqExecutionDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+* **Response (410):** `RfqErrorDto`
+* **Response (502):** `RfqErrorDto`
+* **Response (503):** `RfqErrorDto`
+
+### POST `/api/v1/rfq/sell/{execution_id}/quote`
+
+* **Summary:** Ask the maker to price R, C, B, and the BTC-tail fee
+* **Response (200):** `RfqExecutionDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+* **Response (410):** `RfqErrorDto`
+* **Response (503):** `RfqErrorDto`
+
+### POST `/api/v1/rfq/sell/{execution_id}/replan-tail`
+
+* **Summary:** Replan the maker's BTC tail route for an RFQ sell execution
+* **Description:** Asks the maker router for a replacement BTC tail route before execution begins. Pending and unknown rows keep the stored route.
+* **Response (200):** `RfqExecutionDto`
+* **Response (400):** `RfqErrorDto`
+* **Response (404):** `RfqErrorDto`
+* **Response (409):** `RfqErrorDto`
+* **Response (502):** `RfqErrorDto`
+* **Response (503):** `RfqErrorDto`
 
 ### GET `/api/v1/rgb/address/current`
 

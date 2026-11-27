@@ -3,9 +3,13 @@
 This repository copies the request and response definitions from `rgb-ldk-node`
 and generates Rust and TypeScript clients from them.
 
-TypeScript callers use `RgbLdkNodeClient.getJson`, `postJson`, and `deleteJson`
-with the generated request and response types, including for swaps.
+TypeScript callers use `RgbLdkNodeClient.getJson`, `getJsonWithHeaders`, `postJson`,
+`putJson`, and `deleteJson` with the generated request and response types, including
+for RFQ and swaps.
 
+- [RFQ frontend integration guide](docs/rfq-frontend-guide.md): maker policy hot updates,
+  Buy/Sell flows, cursor pagination, events, and recovery.
+- [TypeScript RFQ examples](examples/rfq.ts) and [RFQ type checks](examples/rfq.typecheck.ts).
 - [Swap frontend integration guide](docs/swap-frontend-guide.md): quote confirmation,
   execution identifiers, routes, fees, recovery, errors, and migration.
 - [TypeScript swap examples](examples/swap.ts) and

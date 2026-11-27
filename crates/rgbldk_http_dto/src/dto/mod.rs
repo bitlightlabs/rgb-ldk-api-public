@@ -12,6 +12,9 @@ mod core;
 mod lsps1;
 mod lsps2;
 mod network_graph;
+mod rfq;
+mod rfq_maker;
+mod rfq_sell;
 mod rgb;
 mod splice;
 mod swap;
@@ -23,6 +26,19 @@ pub use common::*;
 pub use lsps1::*;
 pub use lsps2::*;
 pub use network_graph::*;
+pub use rfq::{
+	RfqBuyInvoiceDto,  RfqBuyPreparationDto,
+	RfqErrorDto, RfqExecutionDto,  RfqExecutionsQuery, RfqPrepareBuyRequest,
+	 RfqReconciliationDto,  RfqTermsDto,
+
+};
+pub use rfq_maker::{
+	RfqAssetQuoteRateDto, RfqMakerPolicyDto, RfqMakerPolicyResponse, RfqSetMakerPolicyRequest,
+};
+pub use rfq_sell::{
+	RfqSellPaymentContextDto,  RfqSellPreparationDto,
+	 RfqSellPrepareRequest,
+};
 pub use rgb::*;
 pub use splice::*;
 pub use swap::*;
@@ -99,25 +115,6 @@ mod tests {
 		.expect("valid send_all request should deserialize");
 		assert!(send_all.retain_reserves);
 		assert!(send_all.fee_rate_sats_per_vb.is_none());
-	}
-
-	#[test]
-	fn rgb_onchain_invoice_create_request_allows_missing_blinding_utxo() {
-		let req: RgbOnchainInvoiceCreateRequest = serde_json::from_value(serde_json::json!({
-			"contract_id": "contract:dummy",
-			"amount": "1",
-			"use_witness_utxo": true,
-		}))
-		.expect("valid request should deserialize");
-		assert!(req.blinding_utxo.is_none());
-
-		let req: RgbOnchainInvoiceCreateRequest = serde_json::from_value(serde_json::json!({
-			"contract_id": "contract:dummy",
-			"amount": "1",
-			"use_witness_utxo": false,
-		}))
-		.expect("valid request should deserialize");
-		assert!(req.blinding_utxo.is_none());
 	}
 }
 

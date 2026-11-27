@@ -861,6 +861,133 @@ export interface PeerDisconnectRequest {
   node_id: string;
 }
 
+export interface RfqAssetQuoteRateDto {
+  buy_msat_per_rgb_unit: U64String;
+  sell_msat_per_rgb_unit: U64String;
+}
+
+export interface RfqBuyInvoiceDto {
+  execution_id: string;
+  invoice: string;
+  amount_msat: U64String;
+  expires_in_secs: number;
+}
+
+export interface RfqBuyPreparationDto {
+  execution_id: string;
+  payment_hash: string;
+}
+
+export interface RfqErrorDto {
+  error: string;
+  code?: string;
+}
+
+export interface RfqExecutionDto {
+  execution_id: string;
+  direction: string;
+  local_role: string;
+  phase: string;
+  readiness: string;
+  reconciliation: string;
+  payment_hash: string;
+  maker: string;
+  requester: string;
+  terms?: RfqTermsDto | null;
+  invoice?: string | null;
+  liquidity_admission: string;
+  last_error?: string | null;
+}
+
+export interface RfqExecutionsQuery {
+  direction?: string | null;
+  local_role?: string | null;
+  phase?: string | null;
+  payment_hash?: string | null;
+  limit?: number | null;
+  cursor?: string | null;
+}
+
+export interface RfqMakerPolicyDto {
+  asset_rates?: Record<string, RfqAssetQuoteRateDto>;
+  default_rate?: RfqAssetQuoteRateDto;
+  carrier_msat: U64String;
+  quote_ttl_ms: U64String;
+  execution_window_ms: U64String;
+  height_margin: number;
+  final_cltv_delta: number;
+  maker_cltv_delta: number;
+}
+
+export interface RfqMakerPolicyResponse {
+  enabled: boolean;
+  policy?: RfqMakerPolicyDto | null;
+}
+
+export interface RfqPrepareBuyRequest {
+  maker: string;
+  asset_id: string;
+  rgb_amount: U64String;
+  channel_id: string;
+  max_invoice_msat: U64String;
+  desired_validity_secs: number;
+}
+
+export interface RfqReconciliationDto {
+  execution_id: string;
+  reconciliation: string;
+  phase: string;
+}
+
+export interface RfqSellPaymentContextDto {
+  execution_id: string;
+  payment_hash: string;
+  rgb_amount: U64String;
+  carrier_msat: U64String;
+  merchant_amount_msat: U64String;
+  tail_fee_msat: U64String;
+  conversion_principal_msat: U64String;
+  fee_bearer: string;
+}
+
+export interface RfqSellPreparationDto {
+  execution_id: string;
+  payment_hash: string;
+  merchant_amount_msat: U64String;
+}
+
+export interface RfqSellPrepareRequest {
+  maker: string;
+  asset_id: string;
+  channel_id: string;
+  max_rgb_amount: U64String;
+  max_carrier_msat: U64String;
+  invoice: string;
+}
+
+export interface RfqSetMakerPolicyRequest {
+  policy?: RfqMakerPolicyDto | null;
+}
+
+export interface RfqTermsDto {
+  quote_id: string;
+  terms_hash: string;
+  direction: string;
+  maker: string;
+  requester: string;
+  asset_id: string;
+  payment_hash: string;
+  rgb_amount: U64String;
+  invoice_amount_msat: U64String;
+  carrier_msat: U64String;
+  max_routing_fee_msat: U64String;
+  accept_before_unix_ms: U64String;
+  start_before_unix_ms: U64String;
+  expires_at_height: number;
+  final_cltv_delta: number;
+  maker_cltv_delta: number;
+}
+
 export interface RgbAllocationDto {
   contract_id: string;
   amount: U64String;
@@ -1151,6 +1278,7 @@ export interface RgbOnchainSendResponse {
 export interface RgbOpenChannelRequest {
   contract_id: string;
   asset_amount: U64String;
+  push_asset_amount?: U64String;
   color_context_data: string;
   funding_utxo_policy?: RgbFundingUtxoPolicyDto | null;
   funding_utxos?: RgbFundingUtxoDto[] | null;
@@ -1657,6 +1785,37 @@ export type EventDto =
       user_channel_id: string;
       counterparty_node_id: string;
       abandoned_funding_txo?: OutPointDto;
+    }; }
+  | { type: "RfqQuoted"; data: {
+      execution_id: string;
+      direction: string;
+      local_role: string;
+      asset_id: string;
+    }; }
+  | { type: "RfqArmed"; data: {
+      execution_id: string;
+      direction: string;
+      local_role: string;
+      asset_id: string;
+    }; }
+  | { type: "RfqSettled"; data: {
+      execution_id: string;
+      direction: string;
+      local_role: string;
+      asset_id: string;
+    }; }
+  | { type: "RfqFailed"; data: {
+      execution_id: string;
+      direction: string;
+      local_role: string;
+      asset_id: string;
+      error_code?: string;
+    }; }
+  | { type: "RfqExpired"; data: {
+      execution_id: string;
+      direction: string;
+      local_role: string;
+      asset_id: string;
     }; }
   | { type: "Other"; data: {
       kind: string;

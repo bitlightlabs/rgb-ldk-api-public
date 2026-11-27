@@ -152,6 +152,36 @@ def sanitize_repo_reference(value: str) -> str:
     return name or "local-path-redacted"
 
 
+def split_rust_fields(value: str) -> list[str]:
+    """Split commas outside generic arguments, arrays and tuple types."""
+    fields = []
+    start = 0
+    depth = 0
+    for i, char in enumerate(value):
+        if char in "<([{":
+            depth += 1
+        elif char in ">)]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            fields.append(value[start:i].strip())
+            start = i + 1
+    if depth:
+        raise SystemExit(f"unbalanced Rust field type: {value}")
+    if value[start:].strip():
+        fields.append(value[start:].strip())
+    return fields
+
+
+def rust_map_arguments(ty: str) -> list[str] | None:
+    for name in ("BTreeMap", "HashMap", "std::collections::BTreeMap", "std::collections::HashMap"):
+        if ty.startswith(name + "<") and ty.endswith(">"):
+            args = split_rust_fields(ty[len(name) + 1:-1])
+            if len(args) != 2:
+                raise SystemExit(f"expected two map type arguments: {ty}")
+            return args
+    return None
+
+
 def parse_rust_dtos(lines: list[str]) -> tuple[list[Struct], list[Enum]]:
     # Rustfmt keeps small struct variants on one line, e.g. Rgb { asset_id: Vec<u8> }.
     expanded: list[str] = []
@@ -161,7 +191,7 @@ def parse_rust_dtos(lines: list[str]) -> tuple[list[Struct], list[Enum]]:
 
         if inline:
             expanded.append(f"{inline[1]} {{")
-            expanded.extend(field.strip() + "," for field in inline[2].split(",") if field.strip())
+            expanded.extend(field.strip() + "," for field in split_rust_fields(inline[2]) if field.strip())
             expanded.append("},")
         else:
             expanded.append(line)
@@ -196,7 +226,7 @@ def parse_rust_dtos(lines: list[str]) -> tuple[list[Struct], list[Enum]]:
                     continue
                 if l.startswith("}"):
                     break
-                fm = re.match(r"pub\s+([A-Za-z0-9_#]+)\s*:\s*([^,]+),", l)
+                fm = re.match(r"pub\s+([A-Za-z0-9_#]+)\s*:\s*(.+),\s*$", l)
                 if fm and is_flatten(field_attrs):
                     rust_ty = fm.group(2).strip()
                     if not re.fullmatch(r"[A-Za-z0-9_]+", rust_ty):
@@ -259,7 +289,7 @@ def parse_rust_dtos(lines: list[str]) -> tuple[list[Struct], list[Enum]]:
                             continue
                         if vl.startswith("}"):
                             break
-                        fm = re.match(r"([A-Za-z0-9_#]+)\s*:\s*([^,]+),", vl)
+                        fm = re.match(r"([A-Za-z0-9_#]+)\s*:\s*(.+),\s*$", vl)
                         if fm and is_flatten(field_attrs):
                             raise SystemExit(f"{name}::{vname}: #[serde(flatten)] in enum variants is not supported")
                         if fm:
@@ -468,6 +498,13 @@ def ts_type_for(field: Field) -> str:
         inner = ty[len("Vec<") : -1]
         inner_ts = ts_type_for(Field(field.name, field.json_name, inner, False, field.u64_string))
         return f"({inner_ts})[]" if " | " in inner_ts else f"{inner_ts}[]"
+    map_args = rust_map_arguments(ty)
+    if map_args:
+        key = ts_type_for(Field(field.name, field.json_name, map_args[0], False, field.u64_string))
+        value = ts_type_for(Field(field.name, field.json_name, map_args[1], False, field.u64_string, nullable=True))
+        if key not in ("string", "number", "U64String"):
+            raise SystemExit(f"unsupported JSON map key: {map_args[0]}")
+        return f"Record<{key}, {value}>"
     if ty in ("String",):
         return "string"
     if ty in ("bool",):
@@ -590,7 +627,7 @@ def render_ts_client() -> str:
                 "// Generated. Do not edit.",
                 "// Run: `pnpm gen` at repo root.",
                 "",
-                'import { HttpError } from "./http-error.js";',
+                "import { HttpError } from \"./http-error.js\";",
                 "",
                 "export type TokenSource =",
                 "  | { kind: \"none\" }",
@@ -637,6 +674,35 @@ def render_ts_client() -> str:
                 "    return JSON.parse(text) as T;",
                 "  }",
                 "",
+                "  async getJsonWithHeaders<T>(path: string): Promise<{ data: T; headers: Headers }> {",
+                "    const url = `${this.baseUrl}${path.startsWith(\"/\") ? \"\" : \"/\"}${path}`;",
+                "    const headers = await this.authHeader();",
+                "    const res = await this.fetchImpl(url, { method: \"GET\", headers });",
+                "    const text = await res.text();",
+                "",
+                "    if (!res.ok) {",
+                "      throw new HttpError(res.status, text);",
+                "    }",
+                "",
+                "    return { data: JSON.parse(text) as T, headers: res.headers };",
+                "  }",
+                "",
+                "  async putJson<B, T>(path: string, body: B): Promise<T> {",
+                "    const url = `${this.baseUrl}${path.startsWith(\"/\") ? \"\" : \"/\"}${path}`;",
+                "    const headers = {",
+                "      \"content-type\": \"application/json\",",
+                "      ...(await this.authHeader()),",
+                "    };",
+                "    const res = await this.fetchImpl(url, { method: \"PUT\", headers, body: JSON.stringify(body) });",
+                "    const text = await res.text();",
+                "",
+                "    if (!res.ok) {",
+                "      throw new HttpError(res.status, text);",
+                "    }",
+                "",
+                "    return JSON.parse(text) as T;",
+                "  }",
+                "",
                 "  async postJson<B, T>(path: string, body: B): Promise<T> {",
                 "    const url = `${this.baseUrl}${path.startsWith(\"/\") ? \"\" : \"/\"}${path}`;",
                 "    const headers = {",
@@ -654,9 +720,9 @@ def render_ts_client() -> str:
                 "  }",
                 "",
                 "  async deleteJson<T>(path: string): Promise<T> {",
-                '    const url = `${this.baseUrl}${path.startsWith("/") ? "" : "/"}${path}`;',
+                "    const url = `${this.baseUrl}${path.startsWith(\"/\") ? \"\" : \"/\"}${path}`;",
                 "    const headers = await this.authHeader();",
-                '    const res = await this.fetchImpl(url, { method: "DELETE", headers });',
+                "    const res = await this.fetchImpl(url, { method: \"DELETE\", headers });",
                 "    const text = await res.text();",
                 "",
                 "    if (!res.ok) {",
@@ -757,6 +823,20 @@ def render_rs_client() -> str:
                 "\t\tOk(serde_json::from_str(&body)?)",
                 "\t}",
                 "",
+                "\tpub async fn get_json_with_headers<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<(T, HeaderMap), ClientError> {",
+                "\t\tlet url = self.base_url.join(path)",
+                "\t\t\t.map_err(|_| ClientError::InvalidBaseUrl(path.to_string()))?;",
+                "\t\tlet headers = self.headers().await?;",
+                "\t\tlet resp = self.http.get(url).headers(headers).send().await?;",
+                "\t\tlet status = resp.status();",
+                "\t\tlet response_headers = resp.headers().clone();",
+                "\t\tlet body = resp.text().await?;",
+                "\t\tif !status.is_success() {",
+                "\t\t\treturn Err(ClientError::NonSuccess { status: status.as_u16(), body });",
+                "\t\t}",
+                "\t\tOk((serde_json::from_str(&body)?, response_headers))",
+                "\t}",
+                "",
                 "\tpub async fn post_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(",
                 "\t\t&self,",
                 "\t\tpath: &str,",
@@ -766,6 +846,23 @@ def render_rs_client() -> str:
                 "\t\t\t.map_err(|_| ClientError::InvalidBaseUrl(path.to_string()))?;",
                 "\t\tlet headers = self.headers().await?;",
                 "\t\tlet resp = self.http.post(url).headers(headers).json(body).send().await?;",
+                "\t\tlet status = resp.status();",
+                "\t\tlet body = resp.text().await?;",
+                "\t\tif !status.is_success() {",
+                "\t\t\treturn Err(ClientError::NonSuccess { status: status.as_u16(), body });",
+                "\t\t}",
+                "\t\tOk(serde_json::from_str(&body)?)",
+                "\t}",
+                "",
+                "\tpub async fn put_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(",
+                "\t\t&self,",
+                "\t\tpath: &str,",
+                "\t\tbody: &B,",
+                "\t) -> Result<T, ClientError> {",
+                "\t\tlet url = self.base_url.join(path)",
+                "\t\t\t.map_err(|_| ClientError::InvalidBaseUrl(path.to_string()))?;",
+                "\t\tlet headers = self.headers().await?;",
+                "\t\tlet resp = self.http.put(url).headers(headers).json(body).send().await?;",
                 "\t\tlet status = resp.status();",
                 "\t\tlet body = resp.text().await?;",
                 "\t\tif !status.is_success() {",
@@ -1043,6 +1140,9 @@ def schema_for_field(f: Field) -> dict:
     if ty.startswith("Vec<") and ty.endswith(">"):
         inner = ty[len("Vec<") : -1]
         return {"type": "array", "items": schema_for_field(Field(f.name, f.json_name, inner, False, f.u64_string))}
+    map_args = rust_map_arguments(ty)
+    if map_args:
+        return {"type": "object", "additionalProperties": schema_for_field(Field(f.name, f.json_name, map_args[1], False, f.u64_string, nullable=True))}
     if ty == "String":
         return {"type": "string"}
     if ty == "bool":

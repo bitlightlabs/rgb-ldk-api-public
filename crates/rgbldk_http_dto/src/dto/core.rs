@@ -224,6 +224,38 @@ pub enum EventDto {
 		#[serde(skip_serializing_if = "Option::is_none")]
 		abandoned_funding_txo: Option<OutPointDto>,
 	},
+	RfqQuoted {
+		execution_id: String,
+		direction: String,
+		local_role: String,
+		asset_id: String,
+	},
+	RfqArmed {
+		execution_id: String,
+		direction: String,
+		local_role: String,
+		asset_id: String,
+	},
+	RfqSettled {
+		execution_id: String,
+		direction: String,
+		local_role: String,
+		asset_id: String,
+	},
+	RfqFailed {
+		execution_id: String,
+		direction: String,
+		local_role: String,
+		asset_id: String,
+		#[serde(skip_serializing_if = "Option::is_none")]
+		error_code: Option<String>,
+	},
+	RfqExpired {
+		execution_id: String,
+		direction: String,
+		local_role: String,
+		asset_id: String,
+	},
 	Other {
 		kind: String,
 	},

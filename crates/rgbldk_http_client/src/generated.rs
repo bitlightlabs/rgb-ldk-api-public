@@ -78,6 +78,20 @@ impl Client {
 		Ok(serde_json::from_str(&body)?)
 	}
 
+	pub async fn get_json_with_headers<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<(T, HeaderMap), ClientError> {
+		let url = self.base_url.join(path)
+			.map_err(|_| ClientError::InvalidBaseUrl(path.to_string()))?;
+		let headers = self.headers().await?;
+		let resp = self.http.get(url).headers(headers).send().await?;
+		let status = resp.status();
+		let response_headers = resp.headers().clone();
+		let body = resp.text().await?;
+		if !status.is_success() {
+			return Err(ClientError::NonSuccess { status: status.as_u16(), body });
+		}
+		Ok((serde_json::from_str(&body)?, response_headers))
+	}
+
 	pub async fn post_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(
 		&self,
 		path: &str,
@@ -87,6 +101,23 @@ impl Client {
 			.map_err(|_| ClientError::InvalidBaseUrl(path.to_string()))?;
 		let headers = self.headers().await?;
 		let resp = self.http.post(url).headers(headers).json(body).send().await?;
+		let status = resp.status();
+		let body = resp.text().await?;
+		if !status.is_success() {
+			return Err(ClientError::NonSuccess { status: status.as_u16(), body });
+		}
+		Ok(serde_json::from_str(&body)?)
+	}
+
+	pub async fn put_json<B: serde::Serialize, T: serde::de::DeserializeOwned>(
+		&self,
+		path: &str,
+		body: &B,
+	) -> Result<T, ClientError> {
+		let url = self.base_url.join(path)
+			.map_err(|_| ClientError::InvalidBaseUrl(path.to_string()))?;
+		let headers = self.headers().await?;
+		let resp = self.http.put(url).headers(headers).json(body).send().await?;
 		let status = resp.status();
 		let body = resp.text().await?;
 		if !status.is_success() {

@@ -12,7 +12,14 @@ pub struct RgbOpenChannelRequest {
 	/// RGB asset amount to commit into the channel.
 	#[serde(with = "serde_u64_decimal_string")]
 	pub asset_amount: u64,
-	/// RGB color context data (e.g. a consignment endpoint like `file://...`).
+	/// Part of `asset_amount` that starts on the counterparty's side. Omit or send `"0"` to keep
+	/// it all on this node's side. A non-zero value must not exceed `asset_amount` and needs
+	/// `push_to_counterparty_msat` to cover the counterparty's channel reserve plus a small
+	/// spendable amount; the open is rejected otherwise.
+	#[serde(default, with = "serde_u64_decimal_string")]
+	pub push_asset_amount: u64,
+	/// Consignment endpoint the counterparty fetches the funding consignment from
+	/// (`http(s)://...` or `file://...`).
 	pub color_context_data: String,
 	/// Optional per-open override of the node's automatic funding UTXO policy.
 	///
@@ -1059,57 +1066,4 @@ pub struct RgbUtxosReleaseRequest {
 pub struct RgbUtxosReleaseResponse {
 	/// Whether a matching reservation existed and was released.
 	pub released: bool,
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn rgb_open_channel_request_parses_funding_utxo_policy() {
-		let json = r#"{
-			"contract_id": "contract",
-			"asset_amount": "15",
-			"color_context_data": "file:///tmp",
-			"funding_utxo_policy": "merge-rgb-anchors-with-btc-support"
-		}"#;
-		let req: RgbOpenChannelRequest = serde_json::from_str(json).unwrap();
-		assert!(matches!(
-			req.funding_utxo_policy,
-			Some(RgbFundingUtxoPolicyDto::MergeRgbAnchorsWithBtcSupport)
-		));
-		assert!(req.funding_utxos.is_none());
-	}
-
-	#[test]
-	fn rgb_open_channel_request_parses_funding_utxos() {
-		let json = r#"{
-			"contract_id": "contract",
-			"asset_amount": "15",
-			"color_context_data": "file:///tmp",
-			"funding_utxos": [
-				{"txid": "aa", "vout": 1, "role": "rgb-state"},
-				{"txid": "bb", "vout": 0, "role": "fee-support"}
-			]
-		}"#;
-		let req: RgbOpenChannelRequest = serde_json::from_str(json).unwrap();
-		let utxos = req.funding_utxos.unwrap();
-		assert_eq!(utxos.len(), 2);
-		assert!(matches!(utxos[0].role, RgbFundingUtxoRoleDto::RgbState));
-		assert_eq!(utxos[0].vout, 1);
-		assert!(matches!(utxos[1].role, RgbFundingUtxoRoleDto::FeeSupport));
-		assert!(req.funding_utxo_policy.is_none());
-	}
-
-	#[test]
-	fn rgb_open_channel_request_parses_without_funding_fields() {
-		let json = r#"{
-			"contract_id": "contract",
-			"asset_amount": "15",
-			"color_context_data": "file:///tmp"
-		}"#;
-		let req: RgbOpenChannelRequest = serde_json::from_str(json).unwrap();
-		assert!(req.funding_utxo_policy.is_none());
-		assert!(req.funding_utxos.is_none());
-	}
 }

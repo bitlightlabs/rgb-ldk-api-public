@@ -1451,7 +1451,7 @@
           "lsps1"
         ],
         "summary": "Update service pricing",
-        "description": "Validates, persists, and applies a new pricing config; new orders are priced with it immediately. Every asset entry needs a `color_context` (consignment endpoint) and `max_client_asset_balance` must be 0 for now.",
+        "description": "Validates, persists, and applies a new pricing config; new orders are priced with it immediately. Every asset entry needs a `color_context` (consignment endpoint). `max_client_asset_balance` is the most a client may buy onto its side; `0` sells nothing.",
         "operationId": "pricing_set",
         "requestBody": {
           "content": {
@@ -2327,6 +2327,1208 @@
             }
           }
         }
+      }
+    },
+    "/rfq/buy/prepare": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Prepare an RFQ buy",
+        "description": "Creates local invoice material for an RGB receive. The client supplies a ceiling, not the maker price. No invoice is published.",
+        "operationId": "prepare_buy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RfqPrepareBuyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Preparation stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqBuyPreparationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting execution or payment hash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/buy/{execution_id}/confirm": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Confirm a buy quote",
+        "description": "Arms the quoted maker before invoice publication. The ordinary payer must route the final hop through that maker. If the recipient also has a public BTC channel, the payer may need a last-hop constraint to keep the quoted maker on the route.",
+        "operationId": "confirm_buy",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Execution after confirm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqExecutionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id or quote rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Execution phase rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Quote expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Engine rejected conversion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Engine unavailable or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/buy/{execution_id}/invoice": {
+      "get": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Read the published buy invoice",
+        "description": "Returns the original ordinary BOLT11 with the quoted maker route hint. A recipient with a separate public BTC path can also be reached directly by ordinary routers. In that topology the payer must select the quoted maker as its last hop, for example using LND last_hop_pubkey, so payment reaches the authorized RGB conversion path.",
+        "operationId": "get_invoice",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ordinary BOLT11",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqBuyInvoiceDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invoice is not published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Execution expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/buy/{execution_id}/quote": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Request a maker quote",
+        "operationId": "request_quote",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Execution after the quote exchange",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqExecutionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id or quote rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Execution phase rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Quote expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Engine unavailable or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/executions": {
+      "get": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "List RFQ executions",
+        "description": "Returns stored RFQ executions in deterministic ascending execution_id order. Supports optional filtering and keyset cursor pagination; when more results exist, the `X-Next-Cursor` response header carries the next cursor.",
+        "operationId": "list_executions",
+        "parameters": [
+          {
+            "name": "direction",
+            "in": "query",
+            "description": "Optional direction filter (btc_to_rgb or rgb_to_btc)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "local_role",
+            "in": "query",
+            "description": "Optional local role filter (maker or requester)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "phase",
+            "in": "query",
+            "description": "Optional phase filter (preparing, armed, executing, settled, failed, cancelled, expired)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "payment_hash",
+            "in": "query",
+            "description": "Optional 64-char hex payment hash filter",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Optional page size limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Optional exclusive 32-char hex execution_id cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored executions (sorted ascending by execution_id; sets X-Next-Cursor header when more pages exist)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RfqExecutionDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/executions/{execution_id}": {
+      "get": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Read one RFQ execution",
+        "operationId": "get_execution",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Execution",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqExecutionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/executions/{execution_id}/cancel": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Cancel an unstarted RFQ execution",
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled execution",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqExecutionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Execution already started or terminal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Engine unavailable or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/executions/{execution_id}/reconcile": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Reconcile an RFQ execution",
+        "operationId": "reconcile",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reconciliation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqReconciliationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Engine rejected or settlement failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Engine unavailable or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/maker/policy": {
+      "get": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Read the active RFQ maker pricing policy",
+        "description": "Returns the current per-asset and fallback bid/ask RFQ maker pricing policy, or enabled=false with policy=null when maker quoting is disabled.",
+        "operationId": "get_maker_policy",
+        "responses": {
+          "200": {
+            "description": "Current maker pricing policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqMakerPolicyResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error reading maker policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Update or clear the active RFQ maker pricing policy",
+        "description": "Atomically replaces the live RFQ maker pricing policy, or clears it when policy is null.",
+        "operationId": "set_maker_policy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RfqSetMakerPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated maker pricing policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqMakerPolicyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid asset id or maker policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/sell/prepare": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Prepare an RGB-to-BTC sell from the original merchant invoice",
+        "operationId": "prepare_sell",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RfqSellPrepareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sell prepared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqSellPreparationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request parameters or merchant invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting execution or payment hash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/sell/{execution_id}/confirm": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Confirm the sell quote and arm the maker tail",
+        "operationId": "confirm_sell",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sell confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqExecutionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id or quote rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Execution phase rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Quote expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Engine rejected conversion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Engine unavailable or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/sell/{execution_id}/context": {
+      "get": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Show R, C, B, F, the conversion principal, and the fee bearer",
+        "operationId": "payment_context",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sell payment context",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqSellPaymentContextDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Execution has no confirmed sell context yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/sell/{execution_id}/execute": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Submit the sealed RGB-to-BTC route once",
+        "operationId": "execute_sell",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Existing or newly submitted execution",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqExecutionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Execution phase rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Execution window expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Engine rejected or settlement failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Engine unavailable or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/sell/{execution_id}/quote": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Ask the maker to price R, C, B, and the BTC-tail fee",
+        "operationId": "request_sell_quote",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Quote stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqExecutionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id or quote rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Execution phase rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Quote expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Engine unavailable or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rfq/sell/{execution_id}/replan-tail": {
+      "post": {
+        "tags": [
+          "rfq"
+        ],
+        "summary": "Replan the maker's BTC tail route for an RFQ sell execution",
+        "description": "Asks the maker router for a replacement BTC tail route before execution begins. Pending and unknown rows keep the stored route.",
+        "operationId": "replan_sell_tail",
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "description": "Hex-encoded 16-byte execution id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Execution with updated or retained tail plan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqExecutionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution id or route rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Execution not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Execution phase does not allow replanning",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Engine rejected conversion update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Engine unavailable or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RfqErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
       }
     },
     "/rgb/address/current": {
@@ -5714,6 +6916,202 @@
               "data": {
                 "type": "object",
                 "required": [
+                  "execution_id",
+                  "direction",
+                  "local_role",
+                  "asset_id"
+                ],
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "direction": {
+                    "type": "string"
+                  },
+                  "execution_id": {
+                    "type": "string"
+                  },
+                  "local_role": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "RfqQuoted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "type"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "execution_id",
+                  "direction",
+                  "local_role",
+                  "asset_id"
+                ],
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "direction": {
+                    "type": "string"
+                  },
+                  "execution_id": {
+                    "type": "string"
+                  },
+                  "local_role": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "RfqArmed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "type"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "execution_id",
+                  "direction",
+                  "local_role",
+                  "asset_id"
+                ],
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "direction": {
+                    "type": "string"
+                  },
+                  "execution_id": {
+                    "type": "string"
+                  },
+                  "local_role": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "RfqSettled"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "type"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "execution_id",
+                  "direction",
+                  "local_role",
+                  "asset_id"
+                ],
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "direction": {
+                    "type": "string"
+                  },
+                  "error_code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "execution_id": {
+                    "type": "string"
+                  },
+                  "local_role": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "RfqFailed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "type"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "execution_id",
+                  "direction",
+                  "local_role",
+                  "asset_id"
+                ],
+                "properties": {
+                  "asset_id": {
+                    "type": "string"
+                  },
+                  "direction": {
+                    "type": "string"
+                  },
+                  "execution_id": {
+                    "type": "string"
+                  },
+                  "local_role": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "RfqExpired"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "type"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
                   "kind"
                 ],
                 "properties": {
@@ -5902,7 +7300,7 @@
           "max_client_asset_balance": {
             "type": "string",
             "pattern": "^[0-9]+$",
-            "description": "Must be 0 for now: client-side asset buy-out is not offered yet."
+            "description": "Largest asset amount a client may buy onto its side of a channel. `0` sells nothing."
           },
           "max_lsp_asset_balance": {
             "type": "string",
@@ -6534,7 +7932,7 @@
           "client_asset_balance": {
             "type": "string",
             "pattern": "^[0-9]+$",
-            "description": "Asset units on this node's side of the new channel. Buying assets with the channel is not\nsupported yet: omit it or send 0. Any other value is rejected."
+            "description": "Asset units bought onto this node's side of the new channel, priced as `asset_sale_sat`.\nAt most the LSP's `max_client_asset_balance`. A non-zero value needs `client_balance_sat`\nto cover this node's channel reserve plus a small spendable amount; the LSP rejects the\norder otherwise. Omit or send `\"0\"` to buy nothing."
           },
           "client_balance_sat": {
             "type": "string",
@@ -8033,6 +9431,528 @@
           }
         }
       },
+      "RfqAssetQuoteRateDto": {
+        "type": "object",
+        "description": "Per-asset bid/ask quote rate in millisatoshis per single RGB unit.",
+        "required": [
+          "buy_msat_per_rgb_unit",
+          "sell_msat_per_rgb_unit"
+        ],
+        "properties": {
+          "buy_msat_per_rgb_unit": {
+            "type": "string",
+            "description": "Millisatoshis per RGB unit for requester Buy (`BtcToRgb`).",
+            "pattern": "^[0-9]+$"
+          },
+          "sell_msat_per_rgb_unit": {
+            "type": "string",
+            "description": "Millisatoshis per RGB unit for requester Sell (`RgbToBtc`).",
+            "pattern": "^[0-9]+$"
+          }
+        }
+      },
+      "RfqBuyInvoiceDto": {
+        "type": "object",
+        "description": "Ordinary BOLT11 published after the maker is armed.",
+        "required": [
+          "execution_id",
+          "invoice",
+          "amount_msat",
+          "expires_in_secs"
+        ],
+        "properties": {
+          "amount_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "expires_in_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Remaining invoice validity in seconds from the read timestamp.",
+            "minimum": 0
+          },
+          "invoice": {
+            "type": "string"
+          }
+        }
+      },
+      "RfqBuyPreparationDto": {
+        "type": "object",
+        "description": "Local invoice material. The invoice is not published yet.",
+        "required": [
+          "execution_id",
+          "payment_hash"
+        ],
+        "properties": {
+          "execution_id": {
+            "type": "string"
+          },
+          "payment_hash": {
+            "type": "string"
+          }
+        }
+      },
+      "RfqErrorDto": {
+        "type": "object",
+        "description": "Standard error payload returned by all RFQ HTTP routes.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Machine-readable snake_case RFQ error code, when applicable."
+          },
+          "error": {
+            "type": "string",
+            "description": "Human-readable error message."
+          }
+        }
+      },
+      "RfqExecutionDto": {
+        "type": "object",
+        "description": "One RFQ execution.",
+        "required": [
+          "execution_id",
+          "direction",
+          "local_role",
+          "phase",
+          "readiness",
+          "reconciliation",
+          "payment_hash",
+          "maker",
+          "requester",
+          "liquidity_admission"
+        ],
+        "properties": {
+          "direction": {
+            "type": "string"
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "invoice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Direction-dependent BOLT11 invoice: locally published ordinary BTC invoice for Buy\n(`BtcToRgb`), or the original merchant BOLT11 invoice for Sell (`RgbToBtc`)."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "liquidity_admission": {
+            "type": "string"
+          },
+          "local_role": {
+            "type": "string"
+          },
+          "maker": {
+            "type": "string"
+          },
+          "payment_hash": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "readiness": {
+            "type": "string"
+          },
+          "reconciliation": {
+            "type": "string"
+          },
+          "requester": {
+            "type": "string"
+          },
+          "terms": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RfqTermsDto"
+              }
+            ]
+          }
+        }
+      },
+      "RfqMakerPolicyDto": {
+        "type": "object",
+        "description": "Maker pricing policy supporting per-asset bid/ask rates and an optional fallback rate.",
+        "required": [
+          "carrier_msat",
+          "quote_ttl_ms",
+          "execution_window_ms",
+          "height_margin",
+          "final_cltv_delta",
+          "maker_cltv_delta"
+        ],
+        "properties": {
+          "asset_rates": {
+            "type": "object",
+            "description": "Per-asset bid/ask quote rates keyed by RGB contract id (baid64 `contract:...` or 64-char hex on input; baid64 on output).",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RfqAssetQuoteRateDto"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "carrier_msat": {
+            "type": "string",
+            "description": "Baseline BTC carrier amount in millisatoshis attached to the RGB HTLC.",
+            "pattern": "^[0-9]+$"
+          },
+          "default_rate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RfqAssetQuoteRateDto",
+                "description": "Optional fallback bid/ask rate used when an asset is not present in `asset_rates`."
+              }
+            ]
+          },
+          "execution_window_ms": {
+            "type": "string",
+            "description": "Execution start window after quote issuance in milliseconds.",
+            "pattern": "^[0-9]+$"
+          },
+          "final_cltv_delta": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Final hop CLTV expiry delta in blocks.",
+            "minimum": 0
+          },
+          "height_margin": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Exclusive block-height safety margin above current best height (in blocks).",
+            "minimum": 0
+          },
+          "maker_cltv_delta": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Maker hop CLTV expiry delta in blocks.",
+            "minimum": 0
+          },
+          "quote_ttl_ms": {
+            "type": "string",
+            "description": "Quote acceptance validity duration in milliseconds.",
+            "pattern": "^[0-9]+$"
+          }
+        }
+      },
+      "RfqMakerPolicyResponse": {
+        "type": "object",
+        "description": "Current maker pricing policy state.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether maker quoting is currently enabled."
+          },
+          "policy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RfqMakerPolicyDto",
+                "description": "Active maker pricing policy when `enabled` is `true`, or `null` when disabled."
+              }
+            ]
+          }
+        }
+      },
+      "RfqPrepareBuyRequest": {
+        "type": "object",
+        "description": "Requester prepare. There is no maker-price field.",
+        "required": [
+          "maker",
+          "asset_id",
+          "rgb_amount",
+          "channel_id",
+          "max_invoice_msat",
+          "desired_validity_secs"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "description": "RGB asset id: accepts standard baid64 `contract_id` (`contract:...`) or 64-char hex."
+          },
+          "channel_id": {
+            "type": "string",
+            "description": "Maker-to-receiver channel id, hex-encoded."
+          },
+          "desired_validity_secs": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "maker": {
+            "type": "string",
+            "description": "Maker node id, hex-encoded."
+          },
+          "max_invoice_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "rgb_amount": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        }
+      },
+      "RfqReconciliationDto": {
+        "type": "object",
+        "description": "Reconciliation of one execution against engine evidence.",
+        "required": [
+          "execution_id",
+          "reconciliation",
+          "phase"
+        ],
+        "properties": {
+          "execution_id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "reconciliation": {
+            "type": "string"
+          }
+        }
+      },
+      "RfqSellPaymentContextDto": {
+        "type": "object",
+        "description": "Payment-context display. `R`, `C`, `B`, `F`, and the conversion principal stay separate.",
+        "required": [
+          "execution_id",
+          "payment_hash",
+          "rgb_amount",
+          "carrier_msat",
+          "merchant_amount_msat",
+          "tail_fee_msat",
+          "conversion_principal_msat",
+          "fee_bearer"
+        ],
+        "properties": {
+          "carrier_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "conversion_principal_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "fee_bearer": {
+            "type": "string",
+            "description": "`maker_btc`: the maker's BTC balance pays the tail fee."
+          },
+          "merchant_amount_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "payment_hash": {
+            "type": "string"
+          },
+          "rgb_amount": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "tail_fee_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        }
+      },
+      "RfqSellPreparationDto": {
+        "type": "object",
+        "required": [
+          "execution_id",
+          "payment_hash",
+          "merchant_amount_msat"
+        ],
+        "properties": {
+          "execution_id": {
+            "type": "string",
+            "description": "Hex-encoded 16-byte execution id."
+          },
+          "merchant_amount_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "payment_hash": {
+            "type": "string",
+            "description": "Merchant payment hash, hex-encoded."
+          }
+        }
+      },
+      "RfqSellPrepareRequest": {
+        "type": "object",
+        "description": "Original merchant invoice and the requester's ceilings. There is no price field.",
+        "required": [
+          "maker",
+          "asset_id",
+          "channel_id",
+          "max_rgb_amount",
+          "max_carrier_msat",
+          "invoice"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "description": "RGB asset id: accepts standard baid64 `contract_id` (`contract:...`) or 64-char hex."
+          },
+          "channel_id": {
+            "type": "string",
+            "description": "Requester RGB channel id, hex-encoded 32 bytes."
+          },
+          "invoice": {
+            "type": "string",
+            "description": "Original BOLT11 invoice. Amountless and RGB invoices are refused."
+          },
+          "maker": {
+            "type": "string",
+            "description": "Maker node id, hex-encoded 33 bytes."
+          },
+          "max_carrier_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "max_rgb_amount": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        }
+      },
+      "RfqSetMakerPolicyRequest": {
+        "type": "object",
+        "description": "Request body to atomically update or clear (`policy: null`) the active maker pricing policy.",
+        "properties": {
+          "policy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RfqMakerPolicyDto",
+                "description": "New maker pricing policy, or `null` to disable maker quoting."
+              }
+            ]
+          }
+        }
+      },
+      "RfqTermsDto": {
+        "type": "object",
+        "description": "Confirmed maker terms. The requester does not supply these prices.",
+        "required": [
+          "quote_id",
+          "terms_hash",
+          "direction",
+          "maker",
+          "requester",
+          "asset_id",
+          "payment_hash",
+          "rgb_amount",
+          "invoice_amount_msat",
+          "carrier_msat",
+          "max_routing_fee_msat",
+          "accept_before_unix_ms",
+          "start_before_unix_ms",
+          "expires_at_height",
+          "final_cltv_delta",
+          "maker_cltv_delta"
+        ],
+        "properties": {
+          "accept_before_unix_ms": {
+            "type": "string",
+            "description": "Quote confirmation deadline in Unix epoch milliseconds.",
+            "pattern": "^[0-9]+$"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "carrier_msat": {
+            "type": "string",
+            "description": "BTC carrier `C` in millisatoshis attached to the RGB HTLC.",
+            "pattern": "^[0-9]+$"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "expires_at_height": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Exclusive Bitcoin block height deadline.",
+            "minimum": 0
+          },
+          "final_cltv_delta": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Final hop CLTV expiry delta in blocks.",
+            "minimum": 0
+          },
+          "invoice_amount_msat": {
+            "type": "string",
+            "description": "Direction-dependent BOLT11 invoice amount in millisatoshis:\nBuy (`BtcToRgb`) = ordinary BOLT11 amount `Q`; Sell (`RgbToBtc`) = merchant invoice amount `B`.",
+            "pattern": "^[0-9]+$"
+          },
+          "maker": {
+            "type": "string"
+          },
+          "maker_cltv_delta": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Maker hop CLTV expiry delta in blocks.",
+            "minimum": 0
+          },
+          "max_routing_fee_msat": {
+            "type": "string",
+            "description": "Maximum BTC routing fee in millisatoshis covered by the quote.",
+            "pattern": "^[0-9]+$"
+          },
+          "payment_hash": {
+            "type": "string"
+          },
+          "quote_id": {
+            "type": "string"
+          },
+          "requester": {
+            "type": "string"
+          },
+          "rgb_amount": {
+            "type": "string",
+            "description": "RGB quantity `R` in asset units.",
+            "pattern": "^[0-9]+$"
+          },
+          "start_before_unix_ms": {
+            "type": "string",
+            "description": "HTLC execution start deadline in Unix epoch milliseconds.",
+            "pattern": "^[0-9]+$"
+          },
+          "terms_hash": {
+            "type": "string"
+          }
+        }
+      },
       "RgbAllocationDto": {
         "type": "object",
         "required": [
@@ -9343,7 +11263,7 @@
           },
           "color_context_data": {
             "type": "string",
-            "description": "RGB color context data (e.g. a consignment endpoint like `file://...`)."
+            "description": "Consignment endpoint the counterparty fetches the funding consignment from\n(`http(s)://...` or `file://...`)."
           },
           "contract_id": {
             "type": "string",
@@ -9369,6 +11289,11 @@
               "$ref": "#/components/schemas/RgbFundingUtxoDto"
             },
             "description": "Optional exact set of funding UTXOs to spend for this channel.\n\nMutually exclusive with `funding_utxo_policy`. Outpoints must belong to the RGB wallet\ndomain as listed by `/rgb/utxos`."
+          },
+          "push_asset_amount": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Part of `asset_amount` that starts on the counterparty's side. Omit or send `\"0\"` to keep\nit all on this node's side. A non-zero value must not exceed `asset_amount` and needs\n`push_to_counterparty_msat` to cover the counterparty's channel reserve plus a small\nspendable amount; the open is rejected otherwise."
           }
         }
       },
@@ -12331,6 +14256,10 @@
     {
       "name": "swap",
       "description": "BTC<->RGB atomic swap endpoints (circular payment over Lightning)."
+    },
+    {
+      "name": "rfq",
+      "description": "Edge RFQ buy (BTC->RGB), sell (RGB->BTC), execution queries/reconciliation, and maker runtime operations (per-asset bid/ask policy hot-reload and sell-tail replanning). The maker prices locally; published buy invoices are ordinary BOLT11 with no RGB fields."
     },
     {
       "name": "lsps2",
