@@ -239,36 +239,47 @@ and response schemas.
        `RfqSetMakerPolicyRequest`): wraps the same policy object in
        `{ "policy": { ... } }`.
    - **Encoding rules (both file and HTTP):**
-     - High-precision `u64` fields (`buy_msat_per_rgb_unit`,
-       `sell_msat_per_rgb_unit`, `carrier_msat`, `quote_ttl_ms`,
-       `execution_window_ms`) **must be decimal strings**; JSON integers are
-       rejected. Decimal strings avoid silent precision loss on values above
-       2^53−1 in common JSON and JavaScript tooling.
+     - High-precision `u64` fields (`base_rgb_units`, `buy_msat`, `sell_msat`,
+       `carrier_msat`, `quote_ttl_ms`, `execution_window_ms`) **must be decimal
+       strings**; JSON integers are rejected. Decimal strings avoid silent
+       precision loss on values above 2^53−1 in common JSON and JavaScript
+       tooling.
      - Small block-count fields (`height_margin`, `final_cltv_delta`,
        `maker_cltv_delta`) remain JSON integers.
      - `asset_rates` keys accept either standard baid64 `contract:...` or
        64-hex (HTTP responses always emit baid64).
+     - Strict schema validation (`deny_unknown_fields`): unknown or legacy
+       field names are rejected.
    - **Persistence rule:** HTTP updates replace the live **in-memory** policy
      only and do not rewrite the startup file. A daemon restart re-reads the
      startup file, so keep your managed startup file in sync with any permanent
      HTTP policy changes.
 
-2. **Set rates and one-sided quoting rules:**
-   - Configure per-asset bid/ask rates in `asset_rates` and optionally a
-     fallback in `default_rate`.
-   - `buy_msat_per_rgb_unit` prices requester Buy (`btc_to_rgb`, maker sells
-     RGB); `sell_msat_per_rgb_unit` prices requester Sell (`rgb_to_btc`, maker
-     buys RGB).
-   - **One-sided quoting:** set one direction to `"0"` to disable quoting in
-     that direction while keeping the other active. Setting **both** rates to
-     `"0"` is invalid and rejected. An asset absent from `asset_rates` with no
-     `default_rate` is rejected as unpriced.
+2. **Set explicit per-asset rational rates and one-sided quoting rules:**
+   - Pricing is configured strictly per asset in `asset_rates` (there is no
+     global fallback rate; any asset absent from `asset_rates` is rejected with
+     `reason: "policy_missing"`).
+   - Each asset entry uses `RfqAssetQuoteRateDto`:
+     `{ "base_rgb_units": "...", "buy_msat": "..." | null, "sell_msat": "..." | null }`.
+     - `base_rgb_units`: shared positive denominator in **raw atomic RGB units**
+       (typically `10^precision` for one display unit).
+     - `buy_msat`: millisatoshis per `base_rgb_units` for requester Buy
+       (`btc_to_rgb`, maker sells RGB).
+     - `sell_msat`: millisatoshis per `base_rgb_units` for requester Sell
+       (`rgb_to_btc`, maker buys RGB).
+   - **One-sided quoting:** omit a direction or set it to `null` to disable
+     quoting in that direction while keeping the other active. Zero (`"0"`) is
+     **invalid** and rejected; `base_rgb_units` and every enabled numerator
+     must be positive, and at least one side must be enabled.
+   - **Spread and rounding:** inverted spreads (`buy_msat < sell_msat`) are
+     allowed. Quote math uses checked `u128` ceiling division (`ceil_div`)
+     without GCD normalization.
 
 3. **Size the operational parameters safely:**
-   - `maker_cltv_delta`: **must be `>= 48` blocks** (LDK forwarding minimum;
-     smaller values return HTTP 400 and leave the active policy unchanged). A
-     recommended starting value is `144` blocks, paired with
-     `final_cltv_delta: 40`.
+   - `maker_cltv_delta`: **must be `>= 48` blocks** (LDK forwarding minimum,
+     enforced by OpenAPI; smaller values return HTTP 400 and leave the active
+     policy unchanged). A recommended starting value is `144` blocks, paired
+     with `final_cltv_delta: 40`.
    - `carrier_msat`: baseline BTC carrier attached to the RGB HTLC (must be
      `> 0`; e.g., `"5000000"` msat = 5,000 sat). Ensure it is large enough to
      clear channel HTLC minimums while leaving room under requester ceilings.
@@ -283,9 +294,12 @@ Example startup file (`policy.json`, bare policy object):
 
 ```json
 {
-  "default_rate": {
-    "buy_msat_per_rgb_unit": "1000000",
-    "sell_msat_per_rgb_unit": "1000000"
+  "asset_rates": {
+    "contract:<baid64-contract-id>": {
+      "base_rgb_units": "100000000",
+      "buy_msat": "833333",
+      "sell_msat": "830000"
+    }
   },
   "carrier_msat": "5000000",
   "quote_ttl_ms": "180000",
@@ -297,18 +311,19 @@ Example startup file (`policy.json`, bare policy object):
 ```
 
 Example live update via `PUT /api/v1/rfq/maker/policy` (same schema inside the
-`{ "policy": ... }` wrapper):
+`{ "policy": ... }` wrapper; omit or set a side to `null` for one-sided
+quoting):
 
 ```json
 {
   "policy": {
     "asset_rates": {
       "contract:<baid64-contract-id>": {
-        "buy_msat_per_rgb_unit": "1200000",
-        "sell_msat_per_rgb_unit": "950000"
+        "base_rgb_units": "100000000",
+        "buy_msat": "833333",
+        "sell_msat": "830000"
       }
     },
-    "default_rate": null,
     "carrier_msat": "5000000",
     "quote_ttl_ms": "180000",
     "execution_window_ms": "300000",
@@ -347,8 +362,8 @@ wallet/merchant reachable over the maker's BTC channel(s).
 1. **Verify a small Buy (`btc_to_rgb`) end to end:**
    - On the requester node, follow [Task 2: Buy](rfq-frontend-guide.md#task-2-buy)
      (`POST /api/v1/rfq/buy/prepare` → `quote` → `confirm` → `invoice`) with a
-     small `rgb_amount` and `max_invoice_msat` covering
-     `carrier_msat + buy_msat_per_rgb_unit * rgb_amount`.
+     small `rgb_amount` (in raw atomic RGB units) and `max_invoice_msat`
+     covering `carrier_msat + ceil(rgb_amount * buy_msat / base_rgb_units)`.
    - Pay the published ordinary BOLT11 invoice from an external BTC wallet.
    - On the **maker** node, query:
      `GET /api/v1/rfq/executions?local_role=maker&direction=btc_to_rgb&limit=10`
@@ -381,8 +396,9 @@ wallet/merchant reachable over the maker's BTC channel(s).
 #### Failure Handling
 
 If either smoke test fails or stalls in `preparing` / `armed` / `executing`,
-inspect `last_error`, `phase`, `readiness`, and `reconciliation` on both nodes
-and consult [Troubleshooting](#troubleshooting).
+inspect `last_failure` (`code`, `reason`, `detail`, `details`), `phase`,
+`readiness`, and `reconciliation` on both nodes and consult
+[Troubleshooting](#troubleshooting).
 
 <a id="task-5-day2"></a>
 
@@ -425,9 +441,9 @@ Active maker node with monitoring and authenticated access to `/api/v1/...`.
 4. **Rebalance RGB and BTC liquidity:**
    - Track per-channel RGB balances and BTC inbound/outbound capacity via
      `GET /api/v1/channels` and `GET /api/v1/balances`.
-   - Use spread adjustments or **one-sided quoting** (setting the depleted
-     direction's rate to `"0"` via `PUT /api/v1/rfq/maker/policy`) to steer flow
-     back toward target inventory without taking the maker offline.
+   - Use spread adjustments or **one-sided quoting** (omitting the depleted
+     direction or setting it to `null` via `PUT /api/v1/rfq/maker/policy`) to
+     steer flow back toward target inventory without taking the maker offline.
    - For structural imbalance, open additional BTC or RGB channels or rebalance
      BTC channels on the ordinary Lightning network.
 
@@ -452,21 +468,33 @@ Active maker node with monitoring and authenticated access to `/api/v1/...`.
 
 ## Troubleshooting
 
-Use `RfqExecutionDto.last_error` and HTTP `RfqErrorDto` together with maker node
-logs to diagnose rejections. For the full HTTP error status matrix, see
+Use `RfqExecutionDto.last_failure` (`RfqFailureDto`: `code`, `detail`,
+`reason?`, `details?`) and HTTP `RfqErrorDto` (`error`, `code?`, `reason?`,
+`details?`) together with maker node logs to diagnose rejections.
+
+> **Wire redaction:** The **maker** node's HTTP responses and `last_failure`
+> records include the full structured `details` diagnostic snapshot
+> (`RfqFailureDetails`). When a rejection is relayed over the wire to a
+> **requester**, it is redacted to coarse `detail` text with `details` omitted
+> so maker channel balances and routing topology are never exposed externally.
+> Always inspect the **maker's** `GET /api/v1/rfq/executions/{execution_id}`
+> when troubleshooting maker-side rejections.
+
+For the full HTTP error status matrix and `RfqFailureDetails` schema, see
 [Error recovery](rfq-frontend-guide.md#error-recovery).
 
 | Symptom / error | Likely cause | Fix |
 | --- | --- | --- |
-| Daemon exits at startup with `--rfq-maker-policy-config <path>: ...` | Malformed startup policy file: JSON integer in a `u64` string field, unknown field, invalid asset key, no rates configured, or `maker_cltv_delta < 48`. | Fix the startup policy file using the exact schema from [Task 3](#task-3-policy); the startup error message names the failing field or constraint. |
-| `quote_rejected` (HTTP 400) — policy missing | Maker quoting is disabled (`enabled: false`), `asset_id` is absent from `asset_rates` with no `default_rate`, or the requested direction's rate is `0`. | Check `GET /api/v1/rfq/maker/policy` and configure a positive rate for the asset and direction via `PUT /api/v1/rfq/maker/policy`. |
-| `quote_rejected` (HTTP 400) — channel unknown or unusable | Requester passed `user_channel_id` instead of 64-hex `channel_id`, or the RGB channel is not yet `is_usable: true` (peer offline / unconfirmed). | Check `GET /api/v1/channels` on both nodes, reconnect peer if needed, and supply the 64-hex `channel_id`. |
-| `quote_rejected` (HTTP 400) — channel asset mismatch | The RGB channel is funded with a different `contract_id` than the requested `asset_id`. | Use the `channel_id` that holds the requested RGB contract. |
-| `quote_rejected` (HTTP 400) — capacity / liquidity | Buy: maker RGB outbound `< R`, or carrier admission failed (inbound BTC capacity / HTLC min-max / reserve). Sell: requester RGB outbound `< R`, or maker cannot route `B + F` BTC to the merchant. | Inspect `GET /api/v1/channels`; rebalance RGB/BTC capacity, verify carrier sizing, or ensure the maker has a routable outbound BTC path to the merchant. |
-| `quote_rejected` (HTTP 400) — ceiling exceeded | Maker's quoted `Q` (Buy) or required `R` / `C` (Sell) exceeds the requester's `max_invoice_msat`, `max_rgb_amount`, or `max_carrier_msat`. | Review maker rates and `carrier_msat`, or have the requester raise its ceiling if the quoted price is acceptable. |
+| Daemon exits at startup with `--rfq-maker-policy-config <path>: ...` | Malformed startup policy file: JSON integer in a `u64` string field, unknown/legacy field (`deny_unknown_fields`), `"0"` in a rate field, invalid asset key, empty `asset_rates`, or `maker_cltv_delta < 48`. | Fix the startup policy file using the exact schema from [Task 3](#task-3-policy); the startup error message names the failing field or constraint. |
+| `quote_rejected` (`reason: "policy_missing"`, HTTP 400) | Maker quoting is disabled (`enabled: false`), `asset_id` is absent from `asset_rates`, or the requested direction (`buy_msat` / `sell_msat`) is omitted/`null`. | Check `GET /api/v1/rfq/maker/policy` and configure a positive rational rate for the asset and direction via `PUT /api/v1/rfq/maker/policy`. |
+| `quote_rejected` (`reason: "no_route"`, HTTP 400) | Maker could not find a BTC tail route to the merchant for Sell. Maker `details.kind: "tail_route_unavailable"` includes `payee`, `required_msat`, `router_error`, and `channels` (`TailChannelSnapshot[]`). | Inspect `details.channels` and `details.router_error` on the maker; ensure outbound BTC capacity `>= B + F` and a routable public path to the merchant (or call `replan-tail` after topology recovers). |
+| `quote_rejected` (`reason: "channel_unknown"`, HTTP 400) | Requester passed `user_channel_id` instead of 64-hex `channel_id`, or the RGB channel is not yet `is_usable: true` (peer offline / unconfirmed). | Check `GET /api/v1/channels` on both nodes, reconnect peer if needed, and supply the 64-hex `channel_id`. |
+| `quote_rejected` (`reason: "identity"`, HTTP 400) | The RGB channel is funded with a different `contract_id` than the requested `asset_id`. | Use the `channel_id` that holds the requested RGB contract. |
+| `quote_rejected` (`reason: "capacity"`, HTTP 400) | Edge channel RGB outbound `< R` or carrier admission failed (inbound BTC capacity / HTLC min-max / reserve). Maker `details.kind: "channel_capacity"` shows `rgb_outbound`, `required_rgb?`, `inbound_capacity_msat`, `carrier_msat?`, and HTLC bounds. | Inspect `details` on the maker and `GET /api/v1/channels`; rebalance RGB/BTC capacity or adjust `carrier_msat`. |
+| `quote_rejected` (`reason: "ceiling"`, HTTP 400) | Maker's quoted `Q` (Buy) or required `R` / `C` (Sell) exceeds the requester's `max_invoice_msat`, `max_rgb_amount`, or `max_carrier_msat`. Maker `details.kind: "ceiling_exceeded"` shows `field`, `quoted`, and `ceiling`. | Review maker rational rates and `carrier_msat`, or have the requester raise its ceiling if the quoted price is acceptable. |
 | HTTP 400 on `PUT /api/v1/rfq/maker/policy`, or payment fails with `IncorrectCLTVExpiry` | `maker_cltv_delta` is below the 48-block LDK forwarding minimum (older nodes may accept the policy at `PUT` time and fail at forward time). | Set `maker_cltv_delta >= 48` (recommended `144`, `final_cltv_delta: 40`) and update both live policy and startup config file. |
-| `invalid_argument` (HTTP 400) | Malformed JSON body, missing required field, or numeric JSON value passed for a `u64` decimal-string field. | Encode all HTTP RFQ `u64` fields as decimal strings matching `^[0-9]+$`. |
+| `invalid_argument` (HTTP 400) | Malformed JSON body, unknown/legacy field name, missing required field, or numeric JSON value passed for a `u64` decimal-string field. | Encode all HTTP RFQ `u64` fields as decimal strings matching `^[0-9]+$` and remove legacy field names. |
 | Buy payment fails / never hits maker | Recipient also has an unrelated public BTC channel and the payer routed directly around the maker; the RFQ receive guard refuses plain-BTC delivery. | Have the external BTC payer constrain its final routing peer to the quoted maker (e.g., LND `last_hop_pubkey`). |
-| `phase_rejected` (HTTP 409) on cancel or `replan-tail` | Execution is already `executing` or terminal (or already bound on the engine). | Refresh via `GET /api/v1/rfq/executions/{execution_id}`; let bound HTLCs settle or fail naturally rather than retrying cancel/replan. |
+| `phase_rejected` (HTTP 409) on cancel or `replan-tail` | Execution is already `executing` or terminal (or already bound on the engine). Local `details.kind: "phase_transition"` reports `operation`, `expected`, `actual_phase`, `handshake`, and any `prior_failure_*`. | Refresh via `GET /api/v1/rfq/executions/{execution_id}`; let bound HTLCs settle or fail naturally rather than retrying cancel/replan. |
 | `engine_rejected` / `settlement_failed` (HTTP 502) or `outcome_unknown` (HTTP 503) | Post-quote channel capacity changed, forward rejected, or engine snapshot temporarily unavailable. | Call `POST /api/v1/rfq/executions/{execution_id}/reconcile` and follow [Task 6](rfq-frontend-guide.md#task-6-recovery) before taking further action. |
 | `expired` (HTTP 410) | `accept_before_unix_ms`, `start_before_unix_ms`, or `expires_at_height` elapsed before confirmation/execution. | Increase `quote_ttl_ms`, `execution_window_ms`, or `height_margin` if expiries happen under normal latency, and start a fresh execution only after confirming the original is terminal. |

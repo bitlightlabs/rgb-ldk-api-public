@@ -1,9 +1,8 @@
-import { HttpError, RgbLdkNodeClient } from "@bitlightlabs/rgbldk-node-client";
+import { RgbLdkNodeClient } from "@bitlightlabs/rgbldk-node-client";
 
 import type {
   RfqBuyInvoiceDto,
   RfqBuyPreparationDto,
-  RfqErrorDto,
   RfqExecutionDto,
   RfqExecutionsQuery,
   RfqMakerPolicyResponse,
@@ -16,7 +15,21 @@ import type {
   RfqTermsDto,
 } from "@bitlightlabs/rgbldk-node-api-types";
 
-const executionPath = (id: string) => `/api/v1/rfq/executions/${encodeURIComponent(id)}`;
+/** Preserve the complete execution diagnostic for recovery and UI decisions. */
+export class RfqExecutionError extends Error {
+  readonly failure: RfqExecutionDto["last_failure"];
+
+  constructor(readonly execution: RfqExecutionDto) {
+    super(
+      `RFQ ${execution.execution_id}: ${execution.phase}; ${execution.last_failure?.detail ?? "query reconciliation"}`,
+    );
+    this.name = "RfqExecutionError";
+    this.failure = execution.last_failure;
+  }
+}
+
+const executionPath = (id: string) =>
+  `/api/v1/rfq/executions/${encodeURIComponent(id)}`;
 
 const tradePath = (direction: "buy" | "sell", id: string) =>
   `/api/v1/rfq/${direction}/${encodeURIComponent(id)}`;
@@ -34,14 +47,12 @@ export async function waitForExecution(
 
     const current = await client.getJson<RfqExecutionDto>(executionPath(id));
 
-    if (ready(current)) {
-      return current;
+    if (["failed", "cancelled", "expired"].includes(current.phase)) {
+      throw new RfqExecutionError(current);
     }
 
-    if (["failed", "cancelled", "expired"].includes(current.phase)) {
-      throw new Error(
-        `RFQ ${id}: ${current.phase}; ${current.last_error ?? "query reconciliation"}`,
-      );
+    if (ready(current)) {
+      return current;
     }
 
     await new Promise<void>((resolve) => setTimeout(resolve, 1000));
@@ -58,10 +69,10 @@ export async function buyRgb(
   approve: (terms: RfqTermsDto) => Promise<boolean>,
   signal: AbortSignal,
 ): Promise<RfqBuyInvoiceDto | undefined> {
-  const prepared = await recipient.postJson<RfqPrepareBuyRequest, RfqBuyPreparationDto>(
-    "/api/v1/rfq/buy/prepare",
-    request,
-  );
+  const prepared = await recipient.postJson<
+    RfqPrepareBuyRequest,
+    RfqBuyPreparationDto
+  >("/api/v1/rfq/buy/prepare", request);
 
   saveId(prepared.execution_id);
 
@@ -99,11 +110,13 @@ export async function sellRgb(
   saveId: (id: string) => void,
   approve: (terms: RfqTermsDto) => Promise<boolean>,
   signal: AbortSignal,
-): Promise<{ execution: RfqExecutionDto; context: RfqSellPaymentContextDto } | undefined> {
-  const prepared = await sender.postJson<RfqSellPrepareRequest, RfqSellPreparationDto>(
-    "/api/v1/rfq/sell/prepare",
-    request,
-  );
+): Promise<
+  { execution: RfqExecutionDto; context: RfqSellPaymentContextDto } | undefined
+> {
+  const prepared = await sender.postJson<
+    RfqSellPrepareRequest,
+    RfqSellPreparationDto
+  >("/api/v1/rfq/sell/prepare", request);
 
   saveId(prepared.execution_id);
 
@@ -131,9 +144,14 @@ export async function sellRgb(
     signal,
   );
 
-  const context = await sender.getJson<RfqSellPaymentContextDto>(`${path}/context`);
+  const context = await sender.getJson<RfqSellPaymentContextDto>(
+    `${path}/context`,
+  );
 
-  const execution = await sender.postJson<null, RfqExecutionDto>(`${path}/execute`, null);
+  const execution = await sender.postJson<null, RfqExecutionDto>(
+    `${path}/execute`,
+    null,
+  );
 
   return {
     execution,
@@ -141,7 +159,10 @@ export async function sellRgb(
   }; // Read phase === "settled" before displaying completion.
 }
 
-export async function makerPolicy(maker: RgbLdkNodeClient, update?: RfqSetMakerPolicyRequest) {
+export async function makerPolicy(
+  maker: RgbLdkNodeClient,
+  update?: RfqSetMakerPolicyRequest,
+) {
   return update === undefined
     ? maker.getJson<RfqMakerPolicyResponse>("/api/v1/rfq/maker/policy")
     : maker.putJson<RfqSetMakerPolicyRequest, RfqMakerPolicyResponse>(
@@ -150,7 +171,10 @@ export async function makerPolicy(maker: RgbLdkNodeClient, update?: RfqSetMakerP
       );
 }
 
-export async function executionPage(client: RgbLdkNodeClient, query: RfqExecutionsQuery) {
+export async function executionPage(
+  client: RgbLdkNodeClient,
+  query: RfqExecutionsQuery,
+) {
   const params = new URLSearchParams();
 
   for (const [key, value] of Object.entries(query)) {
@@ -171,32 +195,25 @@ export async function executionPage(client: RgbLdkNodeClient, query: RfqExecutio
 
 /** Explicit recovery/cancellation actions; polling uses GET only. */
 export async function cancelExecution(client: RgbLdkNodeClient, id: string) {
-  return client.postJson<null, RfqExecutionDto>(`${executionPath(id)}/cancel`, null);
+  return client.postJson<null, RfqExecutionDto>(
+    `${executionPath(id)}/cancel`,
+    null,
+  );
 }
 
 export async function reconcileExecution(client: RgbLdkNodeClient, id: string) {
-  return client.postJson<null, RfqReconciliationDto>(`${executionPath(id)}/reconcile`, null);
+  return client.postJson<null, RfqReconciliationDto>(
+    `${executionPath(id)}/reconcile`,
+    null,
+  );
 }
 
 /** Call on the maker's node before submission, then inspect the updated execution and terms. */
 export async function replanSellTail(maker: RgbLdkNodeClient, id: string) {
-  return maker.postJson<null, RfqExecutionDto>(`${tradePath("sell", id)}/replan-tail`, null);
+  return maker.postJson<null, RfqExecutionDto>(
+    `${tradePath("sell", id)}/replan-tail`,
+    null,
+  );
 }
 
-export function rfqError(error: unknown): RfqErrorDto | undefined {
-  if (!(error instanceof HttpError) || typeof error.body !== "object" || error.body === null) {
-    return;
-  }
-
-  if (!("error" in error.body) || typeof error.body.error !== "string") {
-    return;
-  }
-
-  const code =
-    "code" in error.body && typeof error.body.code === "string" ? error.body.code : undefined;
-
-  return {
-    error: error.body.error,
-    code,
-  };
-}
+export { rfqError } from "./rfq-diagnostics.js";

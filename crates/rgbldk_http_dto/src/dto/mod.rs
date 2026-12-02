@@ -28,9 +28,9 @@ pub use lsps2::*;
 pub use network_graph::*;
 pub use rfq::{
 	RfqBuyInvoiceDto,  RfqBuyPreparationDto,
-	RfqErrorDto, RfqExecutionDto,  RfqExecutionsQuery, RfqPrepareBuyRequest,
-	 RfqReconciliationDto,  RfqTermsDto,
-
+	RfqErrorDto, RfqExecutionDto,  RfqExecutionsQuery, RfqFailureDto,
+	RfqPrepareBuyRequest,  RfqReconciliationDto,
+	 RfqTermsDto,
 };
 pub use rfq_maker::{
 	RfqAssetQuoteRateDto, RfqMakerPolicyDto, RfqMakerPolicyResponse, RfqSetMakerPolicyRequest,
@@ -120,3 +120,6 @@ mod tests {
 
 mod swap_plan;
 pub use swap_plan::*;
+
+mod rfq_diagnostics;
+pub use rfq_diagnostics::*;

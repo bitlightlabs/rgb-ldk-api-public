@@ -7,24 +7,28 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::serde_u64_decimal_string;
+use super::{serde_opt_u64_decimal_string, serde_u64_decimal_string};
 
-/// Per-asset bid/ask quote rate in millisatoshis per single RGB unit.
+/// Per-asset bid/ask price for a shared quantity of raw atomic RGB units.
 #[derive(Debug, Clone, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 pub struct RfqAssetQuoteRateDto {
-	/// Millisatoshis per RGB unit for requester Buy (`BtcToRgb`).
+	/// Raw atomic RGB denominator, typically `10^precision` for one display unit.
 	#[serde(with = "serde_u64_decimal_string")]
 	#[schema(value_type = String)]
-	pub buy_msat_per_rgb_unit: u64,
-	/// Millisatoshis per RGB unit for requester Sell (`RgbToBtc`).
-	#[serde(with = "serde_u64_decimal_string")]
-	#[schema(value_type = String)]
-	pub sell_msat_per_rgb_unit: u64,
+	pub base_rgb_units: u64,
+	/// Millisatoshis per `base_rgb_units` for Buy; omitted or null disables Buy.
+	#[serde(default, with = "serde_opt_u64_decimal_string")]
+	#[schema(value_type = Option<String>)]
+	pub buy_msat: Option<u64>,
+	/// Millisatoshis per `base_rgb_units` for Sell; omitted or null disables Sell.
+	#[serde(default, with = "serde_opt_u64_decimal_string")]
+	#[schema(value_type = Option<String>)]
+	pub sell_msat: Option<u64>,
 }
 
-/// Maker pricing policy supporting per-asset bid/ask rates and an optional fallback rate.
+/// Explicit per-asset rational prices; RGB quantities are raw atomic units.
 #[derive(Debug, Clone, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
@@ -32,9 +36,6 @@ pub struct RfqMakerPolicyDto {
 	/// Per-asset bid/ask quote rates keyed by RGB contract id (baid64 `contract:...` or 64-char hex on input; baid64 on output).
 	#[serde(default)]
 	pub asset_rates: BTreeMap<String, RfqAssetQuoteRateDto>,
-	/// Optional fallback bid/ask rate used when an asset is not present in `asset_rates`.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub default_rate: Option<RfqAssetQuoteRateDto>,
 	/// Baseline BTC carrier amount in millisatoshis attached to the RGB HTLC.
 	#[serde(with = "serde_u64_decimal_string")]
 	#[schema(value_type = String)]

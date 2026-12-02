@@ -1,11 +1,12 @@
 {
   "api_version": "v1",
-  "generated_at_utc": "2026-12-01T15:15:02Z",
-  "node_commit": "191edde0bfe465b5875f16110624c7374133fb21",
+  "generated_at_utc": "2026-12-02T12:52:40Z",
+  "node_commit": "632d613cb02bc13718641ce10475ac92755a0ce3",
   "node_package_version": "0.7.0-bitlight.7",
   "node_repo": "bitlightlabs/rgb-ldk-node",
   "schema_enrichments": [
     "application::swap_plan wire types",
-    "application::swap_diagnostics wire types"
+    "application::swap_diagnostics wire types",
+    "application::rfq diagnostic wire types"
   ]
 }

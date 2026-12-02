@@ -9470,20 +9470,30 @@
       },
       "RfqAssetQuoteRateDto": {
         "type": "object",
-        "description": "Per-asset bid/ask quote rate in millisatoshis per single RGB unit.",
+        "description": "Per-asset bid/ask price for a shared quantity of raw atomic RGB units.",
         "required": [
-          "buy_msat_per_rgb_unit",
-          "sell_msat_per_rgb_unit"
+          "base_rgb_units"
         ],
         "properties": {
-          "buy_msat_per_rgb_unit": {
+          "base_rgb_units": {
             "type": "string",
-            "description": "Millisatoshis per RGB unit for requester Buy (`BtcToRgb`).",
+            "description": "Raw atomic RGB denominator, typically `10^precision` for one display unit.",
             "pattern": "^[0-9]+$"
           },
-          "sell_msat_per_rgb_unit": {
-            "type": "string",
-            "description": "Millisatoshis per RGB unit for requester Sell (`RgbToBtc`).",
+          "buy_msat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Millisatoshis per `base_rgb_units` for Buy; omitted or null disables Buy.",
+            "pattern": "^[0-9]+$"
+          },
+          "sell_msat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Millisatoshis per `base_rgb_units` for Sell; omitted or null disables Sell.",
             "pattern": "^[0-9]+$"
           }
         },
@@ -9547,15 +9557,33 @@
             ],
             "description": "Machine-readable snake_case RFQ error code, when applicable."
           },
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RfqFailureDetails"
+              }
+            ],
+            "description": "Structured local diagnostic snapshot when available."
+          },
           "error": {
             "type": "string",
             "description": "Human-readable error message."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Machine-readable snake_case quote rejection sub-reason, when applicable."
           }
         }
       },
       "RfqExecutionDto": {
         "type": "object",
-        "description": "One RFQ execution.",
+        "description": "One RFQ execution.\nExecution quantities, including the nested terms' `rgb_amount`, use raw atomic RGB units.",
         "required": [
           "execution_id",
           "direction",
@@ -9582,10 +9610,14 @@
             ],
             "description": "Direction-dependent BOLT11 invoice: locally published ordinary BTC invoice for Buy\n(`BtcToRgb`), or the original merchant BOLT11 invoice for Sell (`RgbToBtc`)."
           },
-          "last_error": {
-            "type": [
-              "string",
-              "null"
+          "last_failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RfqFailureDto"
+              }
             ]
           },
           "liquidity_admission": {
@@ -9624,9 +9656,45 @@
           }
         }
       },
+      "RfqFailureDto": {
+        "type": "object",
+        "description": "Structured last-failure diagnostic on an RFQ execution.\n\nOn the maker, `detail` and `details` reflect the local diagnostic snapshot; on the\nrequester, they reflect the redacted diagnostic received from the peer (`details` omitted).",
+        "required": [
+          "code",
+          "detail"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable snake_case RFQ error code."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Diagnostic detail (full locally on maker; coarse static text on requester)."
+          },
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RfqFailureDetails"
+              }
+            ],
+            "description": "Optional structured local diagnostic snapshot (omitted when absent or redacted)."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Machine-readable snake_case quote rejection sub-reason, when applicable."
+          }
+        }
+      },
       "RfqMakerPolicyDto": {
         "type": "object",
-        "description": "Maker pricing policy supporting per-asset bid/ask rates and an optional fallback rate.",
+        "description": "Explicit per-asset rational prices; RGB quantities are raw atomic units.",
         "required": [
           "carrier_msat",
           "quote_ttl_ms",
@@ -9650,17 +9718,6 @@
             "type": "string",
             "description": "Baseline BTC carrier amount in millisatoshis attached to the RGB HTLC.",
             "pattern": "^[0-9]+$"
-          },
-          "default_rate": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/RfqAssetQuoteRateDto",
-                "description": "Optional fallback bid/ask rate used when an asset is not present in `asset_rates`."
-              }
-            ]
           },
           "execution_window_ms": {
             "type": "string",
@@ -9980,7 +10037,7 @@
           },
           "rgb_amount": {
             "type": "string",
-            "description": "RGB quantity `R` in asset units.",
+            "description": "RGB quantity `R` in raw atomic units (`10^precision` atoms per display unit).",
             "pattern": "^[0-9]+$"
           },
           "start_before_unix_ms": {
@@ -14341,6 +14398,235 @@
               "operation",
               "left",
               "right"
+            ]
+          }
+        ]
+      },
+      "TailChannelSnapshot": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string"
+          },
+          "peer": {
+            "type": "string"
+          },
+          "peer_is_payee": {
+            "type": "boolean"
+          },
+          "usable": {
+            "type": "boolean"
+          },
+          "is_rgb": {
+            "type": "boolean"
+          },
+          "outbound_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "next_outbound_htlc_limit_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "next_outbound_htlc_minimum_msat": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "required": [
+          "channel_id",
+          "is_rgb",
+          "next_outbound_htlc_limit_msat",
+          "next_outbound_htlc_minimum_msat",
+          "outbound_msat",
+          "peer",
+          "peer_is_payee",
+          "usable"
+        ]
+      },
+      "FailureReason": {
+        "type": "string",
+        "enum": [
+          "policy_missing",
+          "ceiling",
+          "capacity",
+          "channel_unknown",
+          "identity",
+          "amount",
+          "window",
+          "no_route"
+        ]
+      },
+      "RfqFailureDetails": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "tail_route_unavailable"
+              },
+              "payee": {
+                "type": "string"
+              },
+              "required_msat": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "max_path_count": {
+                "type": "integer"
+              },
+              "hint_count": {
+                "type": "integer"
+              },
+              "router_error": {
+                "type": "string"
+              },
+              "channels": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TailChannelSnapshot"
+                }
+              },
+              "channels_truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "payee",
+              "required_msat",
+              "max_path_count",
+              "hint_count",
+              "router_error",
+              "channels",
+              "channels_truncated"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "channel_capacity"
+              },
+              "channel_id": {
+                "type": "string"
+              },
+              "peer": {
+                "type": "string"
+              },
+              "usable": {
+                "type": "boolean"
+              },
+              "rgb_outbound": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "required_rgb": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "inbound_capacity_msat": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "carrier_msat": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "inbound_htlc_minimum_msat": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "inbound_htlc_maximum_msat": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            },
+            "required": [
+              "kind",
+              "channel_id",
+              "peer",
+              "usable",
+              "rgb_outbound",
+              "inbound_capacity_msat",
+              "inbound_htlc_minimum_msat"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "ceiling_exceeded"
+              },
+              "field": {
+                "type": "string"
+              },
+              "quoted": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "ceiling": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            },
+            "required": [
+              "kind",
+              "field",
+              "quoted",
+              "ceiling"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "phase_transition"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "expected": {
+                "type": "string"
+              },
+              "actual_phase": {
+                "type": "string"
+              },
+              "handshake": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "direction": {
+                "type": "string"
+              },
+              "has_terms": {
+                "type": "boolean"
+              },
+              "has_plan": {
+                "type": "boolean"
+              },
+              "prior_failure_code": {
+                "type": "string"
+              },
+              "prior_failure_reason": {
+                "$ref": "#/components/schemas/FailureReason"
+              },
+              "prior_failure_detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "operation",
+              "expected",
+              "actual_phase",
+              "handshake",
+              "role",
+              "direction",
+              "has_terms",
+              "has_plan"
             ]
           }
         ]

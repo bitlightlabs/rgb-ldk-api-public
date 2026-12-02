@@ -419,10 +419,33 @@ class SwapPlansPass:
 
     @staticmethod
     def _wire_source(source: str) -> str:
+        declarations = SwapPlansPass._wire_declarations(source)
+
+        # Keep the exact numeric/string compatibility codecs from the pinned upstream source.
+        marker = "// Decimal strings preserve SCIDs"
+
+        if not declarations or marker not in source:
+            raise RuntimeError("swap plans: missing serializable declarations or decimal codecs")
+
+        codecs = source[source.index(marker):]
+
+        if "domain::" in codecs or "pub struct " in codecs:
+            raise RuntimeError("swap plans: unexpected implementation after decimal codecs")
+
+        return "\n\n".join([
+            "use serde::{Deserialize, Serialize};",
+            *declarations,
+            codecs.rstrip(),
+        ])
+
+    @staticmethod
+    def _wire_declarations(source: str, names: set[str] | None = None) -> list[str]:
         declarations = []
-        pattern = re.compile(r"(?m)^((?:(?:///[^\n]*|#\[[^\n]*\])\n)+)pub (?:struct|enum) \w+ \{")
+        pattern = re.compile(r"(?m)^((?:(?:///[^\n]*|#\[[^\n]*\])\n)+)pub (?:struct|enum) (\w+) \{")
 
         for match in pattern.finditer(source):
+            if names is not None and match[2] not in names:
+                continue
             if not re.search(r"\bSerialize\b", match[1]) or not re.search(r"\bDeserialize\b", match[1]):
                 continue
 
@@ -448,29 +471,15 @@ class SwapPlansPass:
             }
 
             for module, schema_type in schema_types.items():
-                attribute = f'#[serde(with = "{module}")]'
-                declaration = declaration.replace(
-                    attribute, f"{attribute}\n\t#[schema(value_type = {schema_type})]"
+                pattern = rf'(?m)^([ \t]*)(#\[serde\([^\n]*with\s*=\s*"{module}"[^\n]*\)\])$'
+                declaration = re.sub(
+                    pattern, lambda match: f"{match[0]}\n{match[1]}#[schema(value_type = {schema_type})]",
+                    declaration,
                 )
 
             declarations.append(declaration)
 
-        # Keep the exact numeric/string compatibility codecs from the pinned upstream source.
-        marker = "// Decimal strings preserve SCIDs"
-
-        if not declarations or marker not in source:
-            raise RuntimeError("swap plans: missing serializable declarations or decimal codecs")
-
-        codecs = source[source.index(marker):]
-
-        if "domain::" in codecs or "pub struct " in codecs:
-            raise RuntimeError("swap plans: unexpected implementation after decimal codecs")
-
-        return "\n\n".join([
-            "use serde::{Deserialize, Serialize};",
-            *declarations,
-            codecs.rstrip(),
-        ])
+        return declarations
 
     @staticmethod
     def _enrich_schema(
@@ -530,6 +539,58 @@ class SwapPlansPass:
             validate_refs(schemas[name])
 
         return OpenApiDocument(json.dumps(data, indent=2, ensure_ascii=False) + "\n", data)
+
+
+class RfqDiagnosticsPass:
+    """Mirror the serialized RFQ diagnostics without a node/application dependency."""
+
+    SOURCE = Path("crates/ln-rfq-core/src/failure.rs")
+    PREFIX = "application::rfq::"
+    NAMES = {"FailureReason", "TailChannelSnapshot", "RfqFailureDetails"}
+
+    def __init__(self, node_repo: Path):
+        self._node_repo = node_repo
+
+    def run(self, sources: tuple[DtoSource, ...], document: OpenApiDocument
+            ) -> tuple[tuple[DtoSource, ...], OpenApiDocument]:
+        if not any(self.PREFIX + "RfqFailureDetails" in source.content for source in sources):
+            return sources, document
+        original = (self._node_repo / self.SOURCE).read_text(encoding="utf-8")
+        declarations = SwapPlansPass._wire_declarations(original, self.NAMES)
+        if len(declarations) != len(self.NAMES):
+            raise RuntimeError("RFQ diagnostics: missing serialized wire declarations")
+        marker = "mod decimal {"
+        if marker not in original:
+            raise RuntimeError("RFQ diagnostics: missing decimal codecs")
+        codecs = original[original.index(marker):].rstrip()
+        if "impl " in codecs or "pub struct " in codecs or "pub enum " in codecs:
+            raise RuntimeError("RFQ diagnostics: unexpected implementation after decimal codecs")
+        wire = "\n\n".join(["use serde::{Deserialize, Serialize};", *declarations, codecs])
+        wire = wire.replace("pub struct TailChannelSnapshot", "#[non_exhaustive]\npub struct TailChannelSnapshot")
+        wire = wire.replace("[`FailureBody::for_peer`]", "`FailureBody::for_peer`")
+        outputs = []
+        for source in sources:
+            content = source.content
+            if self.PREFIX + "RfqFailureDetails" in content:
+                content = content.replace(self.PREFIX + "RfqFailureDetails", "RfqFailureDetails")
+                content = content.replace("use super::serde_u64_decimal_string;",
+                                          "use super::serde_u64_decimal_string;\nuse super::rfq_diagnostics::RfqFailureDetails;")
+                content = re.sub(r"^\s*#\[schema\(value_type = Option<Object>\)\]\n", "", content, flags=re.M)
+            if source.output_path == Path("src/dto/mod.rs"):
+                content += "\n\nmod rfq_diagnostics;\npub use rfq_diagnostics::*;"
+            outputs.append(replace(source, content=content))
+        outputs.append(DtoSource(self.SOURCE, Path("src/dto/rfq_diagnostics.rs"), wire))
+        # Reuse the wire schema parser; preserve upstream paths and metadata.
+        enriched = SwapPlansPass._enrich_schema(document, wire, [])
+        data = enriched.data
+        for name in ("RfqErrorDto", "RfqFailureDto"):
+            field = data["components"]["schemas"][name]["properties"]["details"]
+            description = field.get("description")
+            field.clear()
+            field.update({"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/RfqFailureDetails"}]})
+            if description:
+                field["description"] = description
+        return tuple(outputs), OpenApiDocument(json.dumps(data, indent=2, ensure_ascii=False) + "\n", data)
 
 
 class RenderArtifactsPass:
@@ -752,7 +813,10 @@ class ExportPipeline:
                 enrichments.append("application::swap_diagnostics wire types")
             info = replace(info, schema_enrichments=tuple(enrichments))
 
-        artifacts = RenderArtifactsPass().run(info, enriched, dtos)
+        dtos, rfq_document = RfqDiagnosticsPass(self._node_repo).run(dtos, enriched)
+        if rfq_document is not enriched:
+            info = replace(info, schema_enrichments=(*info.schema_enrichments, "application::rfq diagnostic wire types"))
+        artifacts = RenderArtifactsPass().run(info, rfq_document, dtos)
         WriteArtifactsPass(output_dir.resolve()).run(artifacts)
 
 

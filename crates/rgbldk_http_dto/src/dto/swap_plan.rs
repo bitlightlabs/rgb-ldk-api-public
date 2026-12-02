@@ -24,7 +24,7 @@ pub enum SwapFailureDetails {
 		actual_quote: SwapQuote,
 		expected_version: usize,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		actual_version: u64,
 	},
 	PolicyBinding {
@@ -35,7 +35,7 @@ pub enum SwapFailureDetails {
 	},
 	ForwardingFee {
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		amount_msat: u64,
 		base_fee_msat: u32,
 		fee_proportional_millionths: u32,
@@ -43,59 +43,59 @@ pub enum SwapFailureDetails {
 	OnionHop {
 		hop_index: usize,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		channel_scid: u64,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		expected_btc_msat: u64,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		actual_btc_msat: u64,
 		expected_cltv_delta: u32,
 		actual_cltv_delta: u32,
 		#[serde(with = "decimal_option")]
-	#[schema(value_type = Option<String>)]
+		#[schema(value_type = Option<String>)]
 		expected_rgb_amount: Option<u64>,
 		#[serde(with = "decimal_option")]
-	#[schema(value_type = Option<String>)]
+		#[schema(value_type = Option<String>)]
 		actual_rgb_amount: Option<u64>,
 	},
 	ChannelCapacity {
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		channel_scid: u64,
 		counterparty_node_id: String,
 		is_usable: bool,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		outbound_capacity_msat: u64,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		inbound_capacity_msat: u64,
 		#[serde(with = "decimal_option")]
-	#[schema(value_type = Option<String>)]
+		#[schema(value_type = Option<String>)]
 		rgb_outbound_limit: Option<u64>,
 		#[serde(with = "decimal_option")]
-	#[schema(value_type = Option<String>)]
+		#[schema(value_type = Option<String>)]
 		rgb_inbound_limit: Option<u64>,
 		#[serde(with = "decimal_option")]
-	#[schema(value_type = Option<String>)]
+		#[schema(value_type = Option<String>)]
 		required_outbound_msat: Option<u64>,
 		#[serde(with = "decimal_option")]
-	#[schema(value_type = Option<String>)]
+		#[schema(value_type = Option<String>)]
 		required_inbound_msat: Option<u64>,
 		#[serde(with = "decimal_option")]
-	#[schema(value_type = Option<String>)]
+		#[schema(value_type = Option<String>)]
 		required_rgb_amount: Option<u64>,
 	},
 	ChannelPolicy {
 		leg: LegDirection,
 		hop_index: usize,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		btc_amount_msat: u64,
 		#[serde(with = "decimal_option")]
-	#[schema(value_type = Option<String>)]
+		#[schema(value_type = Option<String>)]
 		rgb_amount: Option<u64>,
 		expected_asset_id: Vec<u8>,
 		policy: DirectionalPolicy,
@@ -107,7 +107,7 @@ pub enum SwapFailureDetails {
 	},
 	RouteBinding {
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		minimum_carrier_msat: u64,
 		minimum_total_cltv_delta: u32,
 		maximum_total_cltv_delta: u32,
@@ -127,7 +127,7 @@ pub enum SwapFailureDetails {
 		source: String,
 		destination: String,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		channel_scid: u64,
 	},
 	PolicyCount {
@@ -137,10 +137,10 @@ pub enum SwapFailureDetails {
 	Arithmetic {
 		operation: String,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		left: u64,
 		#[serde(with = "decimal")]
-	#[schema(value_type = String)]
+		#[schema(value_type = String)]
 		right: u64,
 	},
 }

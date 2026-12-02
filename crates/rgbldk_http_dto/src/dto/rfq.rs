@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::serde_u64_decimal_string;
+use super::rfq_diagnostics::RfqFailureDetails;
 
 /// Standard error payload returned by all RFQ HTTP routes.
 #[derive(Debug, Clone, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
@@ -15,6 +16,30 @@ pub struct RfqErrorDto {
 	/// Machine-readable snake_case RFQ error code, when applicable.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub code: Option<String>,
+	/// Machine-readable snake_case quote rejection sub-reason, when applicable.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub reason: Option<String>,
+	/// Structured local diagnostic snapshot when available.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub details: Option<RfqFailureDetails>,
+}
+
+/// Structured last-failure diagnostic on an RFQ execution.
+///
+/// On the maker, `detail` and `details` reflect the local diagnostic snapshot; on the
+/// requester, they reflect the redacted diagnostic received from the peer (`details` omitted).
+#[derive(Debug, Clone, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct RfqFailureDto {
+	/// Machine-readable snake_case RFQ error code.
+	pub code: String,
+	/// Machine-readable snake_case quote rejection sub-reason, when applicable.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub reason: Option<String>,
+	/// Diagnostic detail (full locally on maker; coarse static text on requester).
+	pub detail: String,
+	/// Optional structured local diagnostic snapshot (omitted when absent or redacted).
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub details: Option<RfqFailureDetails>,
 }
 
 /// Requester prepare. There is no maker-price field.
@@ -56,7 +81,7 @@ pub struct RfqTermsDto {
 	pub requester: String,
 	pub asset_id: String,
 	pub payment_hash: String,
-	/// RGB quantity `R` in asset units.
+	/// RGB quantity `R` in raw atomic units (`10^precision` atoms per display unit).
 	#[serde(with = "serde_u64_decimal_string")]
 	#[schema(value_type = String)]
 	pub rgb_amount: u64,
@@ -92,6 +117,7 @@ pub struct RfqTermsDto {
 /// One RFQ execution.
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 #[non_exhaustive]
+/// Execution quantities, including the nested terms' `rgb_amount`, use raw atomic RGB units.
 pub struct RfqExecutionDto {
 	pub execution_id: String,
 	pub direction: String,
@@ -107,7 +133,8 @@ pub struct RfqExecutionDto {
 	/// (`BtcToRgb`), or the original merchant BOLT11 invoice for Sell (`RgbToBtc`).
 	pub invoice: Option<String>,
 	pub liquidity_admission: String,
-	pub last_error: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub last_failure: Option<RfqFailureDto>,
 }
 
 /// Ordinary BOLT11 published after the maker is armed.

@@ -4,9 +4,14 @@ import { readFile } from "node:fs/promises";
 
 import test from "node:test";
 
-import { HttpError, RgbLdkNodeClient } from "../packages/rgbldk-node-client/dist/index.js";
+import {
+  HttpError,
+  RgbLdkNodeClient,
+} from "../packages/rgbldk-node-client/dist/index.js";
 
-const spec = JSON.parse(await readFile(new URL("../generated/spec/openapi.json", import.meta.url)));
+const spec = JSON.parse(
+  await readFile(new URL("../generated/spec/openapi.json", import.meta.url)),
+);
 
 const id = "ab".repeat(16);
 
@@ -74,7 +79,9 @@ test("all 16 RFQ operations retain their HTTP method, authentication, path and p
     assert.equal(call.headers.Authorization, "Bearer test-token");
   }
 
-  const listing = calls.find((call) => call.url.pathname === "/api/v1/rfq/executions");
+  const listing = calls.find(
+    (call) => call.url.pathname === "/api/v1/rfq/executions",
+  );
 
   assert.equal(listing.url.searchParams.toString(), query.toString());
 
@@ -87,8 +94,9 @@ test("PUT preserves exact bid/ask amounts and exposes RFQ recovery errors", asyn
   const policy = {
     asset_rates: {
       "contract:from-node": {
-        buy_msat_per_rgb_unit: "9007199254740993",
-        sell_msat_per_rgb_unit: "0",
+        base_rgb_units: "100000000",
+        buy_msat: "9007199254740993",
+        sell_msat: null,
       },
     },
   };
@@ -102,19 +110,31 @@ test("PUT preserves exact bid/ask amounts and exposes RFQ recovery errors", asyn
         {
           error: "query the original execution",
           code: "outcome_unknown",
+          reason: "no_route",
+          details: {
+            kind: "ceiling_exceeded",
+            field: "max_rgb_amount",
+            quoted: "9007199254740993",
+            ceiling: "9007199254740992",
+          },
         },
         { status: 503 },
       );
     },
   });
 
-  await assert.rejects(client.putJson("/api/v1/rfq/maker/policy", { policy }), (error) => {
-    assert.ok(error instanceof HttpError);
-    assert.equal(error.status, 503);
-    assert.equal(error.body.code, "outcome_unknown");
+  await assert.rejects(
+    client.putJson("/api/v1/rfq/maker/policy", { policy }),
+    (error) => {
+      assert.ok(error instanceof HttpError);
+      assert.equal(error.status, 503);
+      assert.equal(error.body.code, "outcome_unknown");
+      assert.equal(error.body.reason, "no_route");
+      assert.equal(error.body.details.quoted, "9007199254740993");
 
-    return true;
-  });
+      return true;
+    },
+  );
 });
 
 test("header-preserving GET retains the RFQ error envelope", async () => {
@@ -130,11 +150,14 @@ test("header-preserving GET retains the RFQ error envelope", async () => {
       ),
   });
 
-  await assert.rejects(client.getJsonWithHeaders(`/api/v1/rfq/buy/${id}/invoice`), (error) => {
-    assert.ok(error instanceof HttpError);
-    assert.equal(error.status, 409);
-    assert.equal(error.body.code, "invoice_not_published");
+  await assert.rejects(
+    client.getJsonWithHeaders(`/api/v1/rfq/buy/${id}/invoice`),
+    (error) => {
+      assert.ok(error instanceof HttpError);
+      assert.equal(error.status, 409);
+      assert.equal(error.body.code, "invoice_not_published");
 
-    return true;
-  });
+      return true;
+    },
+  );
 });

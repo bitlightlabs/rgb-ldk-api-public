@@ -862,8 +862,9 @@ export interface PeerDisconnectRequest {
 }
 
 export interface RfqAssetQuoteRateDto {
-  buy_msat_per_rgb_unit: U64String;
-  sell_msat_per_rgb_unit: U64String;
+  base_rgb_units: U64String;
+  buy_msat?: U64String | null;
+  sell_msat?: U64String | null;
 }
 
 export interface RfqBuyInvoiceDto {
@@ -881,6 +882,8 @@ export interface RfqBuyPreparationDto {
 export interface RfqErrorDto {
   error: string;
   code?: string;
+  reason?: string;
+  details?: RfqFailureDetails;
 }
 
 export interface RfqExecutionDto {
@@ -896,7 +899,7 @@ export interface RfqExecutionDto {
   terms?: RfqTermsDto | null;
   invoice?: string | null;
   liquidity_admission: string;
-  last_error?: string | null;
+  last_failure?: RfqFailureDto;
 }
 
 export interface RfqExecutionsQuery {
@@ -908,9 +911,15 @@ export interface RfqExecutionsQuery {
   cursor?: string | null;
 }
 
+export interface RfqFailureDto {
+  code: string;
+  reason?: string;
+  detail: string;
+  details?: RfqFailureDetails;
+}
+
 export interface RfqMakerPolicyDto {
   asset_rates?: Record<string, RfqAssetQuoteRateDto>;
-  default_rate?: RfqAssetQuoteRateDto;
   carrier_msat: U64String;
   quote_ttl_ms: U64String;
   execution_window_ms: U64String;
@@ -1692,6 +1701,17 @@ export interface SwapValidationErrorResponse {
   context?: SwapFailureDetails[];
 }
 
+export interface TailChannelSnapshot {
+  channel_id: string;
+  peer: string;
+  peer_is_payee: boolean;
+  usable: boolean;
+  is_rgb: boolean;
+  outbound_msat: U64String;
+  next_outbound_htlc_limit_msat: U64String;
+  next_outbound_htlc_minimum_msat: U64String;
+}
+
 export interface VersionResponse {
   api_version: string;
   api_crate_version: string;
@@ -1847,6 +1867,8 @@ export type EventDto =
     }; }
 ;
 
+export type FailureReason = "policy_missing" | "ceiling" | "capacity" | "channel_unknown" | "identity" | "amount" | "window" | "no_route";
+
 export type FeePayer = "Maker";
 
 export type LegAsset =
@@ -1861,6 +1883,47 @@ export type LegDirection = "MakerToTaker" | "TakerToMaker";
 export type MainStatusResponse =
   | StatusDto
   | LockedStatusDto
+;
+
+export type RfqFailureDetails =
+  | { "kind": "tail_route_unavailable";
+      "payee": string;
+      "required_msat": U64String;
+      "max_path_count": number;
+      "hint_count": number;
+      "router_error": string;
+      "channels": TailChannelSnapshot[];
+      "channels_truncated": boolean;
+    }
+  | { "kind": "channel_capacity";
+      "channel_id": string;
+      "peer": string;
+      "usable": boolean;
+      "rgb_outbound": U64String;
+      "required_rgb"?: U64String;
+      "inbound_capacity_msat": U64String;
+      "carrier_msat"?: U64String;
+      "inbound_htlc_minimum_msat": U64String;
+      "inbound_htlc_maximum_msat"?: U64String;
+    }
+  | { "kind": "ceiling_exceeded";
+      "field": string;
+      "quoted": U64String;
+      "ceiling": U64String;
+    }
+  | { "kind": "phase_transition";
+      "operation": string;
+      "expected": string;
+      "actual_phase": string;
+      "handshake": string;
+      "role": string;
+      "direction": string;
+      "has_terms": boolean;
+      "has_plan": boolean;
+      "prior_failure_code"?: string;
+      "prior_failure_reason"?: FailureReason;
+      "prior_failure_detail"?: string;
+    }
 ;
 
 export type RgbFundingUtxoPolicyDto = "single-rgb-anchor" | "rgb-anchor-with-btc-support" | "merge-rgb-anchors-with-btc-support";

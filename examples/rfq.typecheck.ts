@@ -1,5 +1,9 @@
 import type {
   RfqMakerPolicyDto,
+  RfqAssetQuoteRateDto,
+  RfqErrorDto,
+  RfqFailureDto,
+  RfqFailureDetails,
   RfqPrepareBuyRequest,
   RfqSellPrepareRequest,
 } from "@bitlightlabs/rgbldk-node-api-types";
@@ -27,8 +31,9 @@ const sell: RfqSellPrepareRequest = {
 const policy: RfqMakerPolicyDto = {
   asset_rates: {
     [buy.asset_id]: {
-      buy_msat_per_rgb_unit: u64("1000000"),
-      sell_msat_per_rgb_unit: u64("1100000"),
+      base_rgb_units: u64("100000000"),
+      buy_msat: u64("1000000"),
+      sell_msat: u64("1100000"),
     },
   },
   carrier_msat: u64("5000000"),
@@ -52,3 +57,52 @@ const scalarPolicy: RfqMakerPolicyDto = {
 };
 
 void [buy, sell, policy, numericBuy, scalarPolicy];
+
+const sellOnly: RfqAssetQuoteRateDto = {
+  base_rgb_units: u64("100000000"),
+  sell_msat: u64("830000"),
+  buy_msat: null,
+};
+const invalidRate: RfqAssetQuoteRateDto = {
+  base_rgb_units: u64("100000000"),
+  // @ts-expect-error Quote numerators use exact decimal strings.
+  buy_msat: 833333,
+};
+const legacyPolicy: RfqMakerPolicyDto = {
+  ...policy,
+  // @ts-expect-error Maker policies use explicit per-asset rates.
+  default_rate: sellOnly,
+};
+const diagnostics: RfqFailureDetails = {
+  kind: "ceiling_exceeded",
+  field: "max_rgb_amount",
+  quoted: u64("9007199254740993"),
+  ceiling: u64("9007199254740992"),
+};
+const failure: RfqFailureDto = {
+  code: "quote_rejected",
+  reason: "ceiling",
+  detail: "quote exceeds ceiling",
+  details: diagnostics,
+};
+const httpError: RfqErrorDto = {
+  error: failure.detail,
+  code: failure.code,
+  reason: failure.reason,
+  details: diagnostics,
+};
+const invalidDiagnostics: RfqFailureDetails = {
+  kind: "ceiling_exceeded",
+  field: "max_rgb_amount",
+  ceiling: u64("1"),
+  // @ts-expect-error Diagnostic u64 quantities retain their string representation.
+  quoted: 9007199254740993,
+};
+void [
+  sellOnly,
+  invalidRate,
+  legacyPolicy,
+  failure,
+  httpError,
+  invalidDiagnostics,
+];

@@ -9,13 +9,12 @@
 | Troubleshooting and recovery | [Lifecycle and readiness](#lifecycle-and-readiness) → [Identity checkpoint](#persisting-execution-id) → [Task 6: Recovery](#task-6-recovery) → [Error recovery table](#error-recovery). |
 
 Wire definitions are pinned by [source.json](../generated/spec/source.json) to
-node revision `d1e9e250e`. The [OpenAPI document](../generated/spec/openapi.json)
+node revision `44c3ac729`. The [OpenAPI document](../generated/spec/openapi.json)
 and [mirrored DTOs](../crates/rgbldk_http_dto/src/dto/rfq.rs) define the HTTP
-shapes. Operational behavior follows the node's
-[RFQ execution guide](https://github.com/bitlightlabs/rgb-ldk-node/blob/d1e9e250e8049cbb17bfd74fad1346847c69015f/docs/rfq-execution.md)
-and the [tested TypeScript examples](../examples/rfq.ts). The CLTV minimum below
-is an LDK forwarding requirement, including when an older exported schema omits
-the bound.
+shapes. Operational behavior follows the
+[tested TypeScript examples](../examples/rfq.ts) and
+[diagnostic decoder](../examples/rfq-diagnostics.ts). The OpenAPI schema
+enforces the 48-block LDK forwarding minimum on `maker_cltv_delta`.
 
 ## Concept
 
@@ -39,25 +38,31 @@ invoice/payment interfaces. Relays may participate without RFQ-specific APIs.
 
 ### Economics
 
-All BTC variables below use millisatoshis; R uses the asset's smallest RGB unit.
+All BTC variables below use millisatoshis; R uses raw atomic RGB units
+(`10^precision` atoms per display unit).
 
 | Symbol | Meaning | Wire field |
 | --- | --- | --- |
-| R | RGB quantity exchanged | `rgb_amount` |
+| R | RGB quantity exchanged (raw atomic units) | `rgb_amount` |
 | Q | Ordinary BTC invoice amount paid by the external payer in Buy | Buy `invoice_amount_msat`; published Buy invoice `amount_msat` |
 | C | BTC carrier attached to the RGB HTLC | `carrier_msat` |
 | B | Original merchant invoice amount in Sell | Sell `invoice_amount_msat`; context `merchant_amount_msat` |
 | F | Actual/planned BTC tail routing fee in Sell, funded by the maker | Context `tail_fee_msat` |
 
 **Buy (`btc_to_rgb`):** the payer delivers Q BTC through the maker; the requester
-receives R RGB plus C BTC. The maker's exchange proceeds are **Q − C**. Ordinary
-BTC relay fees paid along the payer's route are separate.
+receives R RGB plus C BTC. The maker's exchange proceeds are **Q − C**, where
+the RGB component is priced with rational ceiling division:
+`ceil(R * buy_msat / base_rgb_units)` using checked `u128` arithmetic (no GCD
+normalization). Ordinary BTC relay fees paid along the payer's route are
+separate.
 
 **Sell (`rgb_to_btc`):** the requester sends R RGB plus C BTC; the maker forwards
 **B + F** BTC so the merchant receives B. The BTC conversion principal is
-**B + F − C**, exposed as `conversion_principal_msat`. For B=20,000,000,
-C=5,000,000 and F=5,000 msat, the principal is 15,005,000 msat. At a quoted
-1,000,000 msat per RGB unit, the required quantity rounds up to R=16.
+**B + F − C**, exposed as `conversion_principal_msat`. Required RGB rounds up
+via checked `u128` ceiling division: `ceil(principal * base_rgb_units / sell_msat)`.
+For B=20,000,000, C=5,000,000 and F=5,000 msat, the principal is 15,005,000 msat.
+At `{ base_rgb_units: "1", sell_msat: "1000000" }`, the required quantity rounds
+up to R=16.
 
 In Sell, principal is the BTC value funded by RGB conversion after crediting the carrier.
 The carrier is actual BTC accompanying the RGB HTLC. `max_routing_fee_msat` is a
@@ -80,15 +85,18 @@ record instead of allocating a replacement execution for the same invoice.
 
 `phase` answers whether the exchange is preparing, armed, executing or terminal.
 `readiness` describes preparation facts; it is not an authorization to execute
-on its own. Buy normally has quoted terms with `readiness="quoted"` before
-confirmation, then reaches `phase="armed"` and `readiness="ready"` before its
-invoice is published.
+on its own. Both Buy and Sell progress through `awaiting_quote`, `quoted`, and
+`confirming` while `phase="preparing"`, and reach `readiness="ready"` only once
+the execution is `phase="armed"` (Sell is **not** marked `ready` merely because
+the merchant invoice is present at prepare time).
 
-Sell already contains the external merchant invoice at prepare time. The current
-projection can therefore report `readiness="ready"` while `phase="preparing"`,
-including after its quote arrives. **Wait for `terms != null` to review a Sell
-quote.** Confirm it, then wait for armed/ready before execution. These are the
-conditions used by `sellRgb` in the examples.
+Always check terminal phases (`failed`, `cancelled`, `expired`) and
+`last_failure` **before** approving `terms` or treating a readiness check as
+satisfied. `waitForExecution` in `examples/rfq.ts` enforces this order and
+throws `RfqExecutionError` with the preserved `last_failure` diagnostic on
+terminal failure. Wait for `terms != null` to review a quote, confirm it, then
+wait for `phase="armed"` and `readiness="ready"` before obtaining a Buy invoice
+or executing a Sell.
 
 The phase transitions below follow the domain state machine. Readiness notes are
 observations, not additional phases. Cancel/expire require an unbound execution;
@@ -115,8 +123,8 @@ stateDiagram-v2
     Preparing --> Expired: expire while unbound
     Armed --> Expired: expire while unbound
     note right of Preparing
-        Buy readiness: awaiting_quote / quoted / confirming
-        Sell readiness can already be ready
+        Readiness: awaiting_quote / quoted / confirming
+        Check terminal phases + last_failure first
         Review terms before confirmation
     end note
     note right of Armed
@@ -289,8 +297,10 @@ prepare body using [request DTOs](#request-dtos).
 
 1. On the RGB sender node, POST `/api/v1/rfq/sell/prepare`, then complete the
    [identity checkpoint](#persisting-execution-id).
-2. POST `/api/v1/rfq/sell/{execution_id}/quote`. Read the execution until
-   `terms != null`; apply the [Sell readiness rule](#lifecycle-and-readiness).
+2. POST `/api/v1/rfq/sell/{execution_id}/quote`. Poll the execution, checking
+   terminal phases (`failed`, `cancelled`, `expired`) and `last_failure` first,
+   until `terms != null` (Sell reaches `readiness="ready"` only after entering
+   `phase="armed"`; see [Lifecycle and readiness](#lifecycle-and-readiness)).
 3. Present accepted economics, merchant invoice, maker and deadlines for approval.
    POST `/api/v1/rfq/sell/{execution_id}/confirm` after approval.
 4. Wait for armed/ready. GET `/api/v1/rfq/sell/{execution_id}/context` and present
@@ -329,9 +339,15 @@ operational fee/deadline limits. Read [policy fields](#policy-dtos) and
 2. GET `/api/v1/rfq/maker/policy` to inspect the active policy.
 3. PUT that endpoint with `RfqSetMakerPolicyRequest`. HTTP uses the `{ policy: ... }`
    wrapper, baid64 or hex input asset keys, and decimal strings for `u64` values.
-4. Choose per-asset bid/ask rates and optionally a default fallback. Set one
-   direction's rate to `0` for one-sided quoting; the other rate must remain
-   positive. A missing asset without a fallback has no quote policy.
+4. Configure explicit per-asset rational rates in `asset_rates` (there is no
+   default fallback rate). Each entry specifies `{ base_rgb_units, buy_msat?,
+   sell_msat? }`, where `base_rgb_units` is the shared raw atomic RGB
+   denominator (typically `10^precision`) and `buy_msat` / `sell_msat` are
+   millisatoshis per `base_rgb_units`. Omit a side or set it to `null` for
+   one-sided quoting (zero is invalid); at least one side must be positive, and
+   inverted spreads (`buy_msat < sell_msat`) are permitted. Pricing uses
+   checked `u128` ceiling division (`ceil_div`) without GCD normalization.
+   Unknown or legacy field names are rejected (`deny_unknown_fields`).
 5. Use `maker_cltv_delta >= 48` blocks. The tested configuration uses final CLTV
    40 and maker CLTV 144. PUT `{ policy: null }` to disable new quotes.
 
@@ -484,7 +500,7 @@ All 16 method/path operations are listed individually. Role identifies the workf
 | `asset_id` | baid64 `contract:...` on output; accepts baid64 or 64-hex on input. Prepare requests also accept the input alias `contract_id`. |
 | RFQ `u64` fields | `U64String`: decimal strings matching `^[0-9]+$`. Numeric JSON request values are rejected. Use `u64` / `BigInt`; `Number` loses precision above 2^53−1. |
 | `_msat` amounts | Millisatoshis |
-| RGB quantities | Smallest asset units, formatted using the contract precision |
+| RGB quantities | Raw atomic RGB units (`10^precision` atoms per display unit), formatted using the contract precision |
 | `quote_ttl_ms`, `execution_window_ms` | Relative milliseconds |
 | `accept_before_unix_ms`, `start_before_unix_ms` | Absolute Unix epoch milliseconds |
 | `desired_validity_secs`, `expires_in_secs` | Seconds |
@@ -507,14 +523,15 @@ All 16 method/path operations are listed individually. Role identifies the workf
 | `RfqSellPreparationDto` | `execution_id`, `payment_hash`, `merchant_amount_msat` | Prepared Sell identity and original B; apply the [identity checkpoint](#persisting-execution-id) |
 | `RfqExecutionDto` | `execution_id`, `payment_hash`, `direction`, `local_role`, `maker`, `requester` | Local ledger identity and actors |
 | `RfqExecutionDto` | `phase`, `readiness`, `reconciliation`, `liquidity_admission` | Separate lifecycle, preparation, evidence and admission projections |
-| `RfqExecutionDto` | `terms`, `invoice`, `last_error` | Optional/nullable confirmed terms, direction-dependent invoice and last diagnostic code |
+| `RfqExecutionDto` | `terms`, `invoice`, `last_failure` | Optional/nullable confirmed terms, direction-dependent invoice and structured last failure (`RfqFailureDto`, omitted when absent) |
 | `RfqTermsDto` | `quote_id`, `terms_hash`, `direction`, `maker`, `requester`, `asset_id`, `payment_hash` | Bound quote identity, direction and counterparties |
-| `RfqTermsDto` | `rgb_amount`, `invoice_amount_msat`, `carrier_msat`, `max_routing_fee_msat` | R; Q for Buy or B for Sell; C; routing-fee ceiling |
+| `RfqTermsDto` | `rgb_amount`, `invoice_amount_msat`, `carrier_msat`, `max_routing_fee_msat` | R (raw atomic RGB units, `10^precision` atoms per display unit); Q for Buy or B for Sell; C; routing-fee ceiling |
 | `RfqTermsDto` | `accept_before_unix_ms`, `start_before_unix_ms`, `expires_at_height`, `final_cltv_delta`, `maker_cltv_delta` | Confirmation/start deadlines and block/CLTV constraints |
 | `RfqBuyInvoiceDto` | `execution_id`, `invoice`, `amount_msat`, `expires_in_secs` | Published ordinary Q-value BOLT11 and remaining validity |
 | `RfqSellPaymentContextDto` | `execution_id`, `payment_hash`, `rgb_amount`, `carrier_msat`, `merchant_amount_msat`, `tail_fee_msat`, `conversion_principal_msat`, `fee_bearer` | Identity, R/C/B/F, B+F−C and maker fee bearer |
 | `RfqReconciliationDto` | `execution_id`, `reconciliation`, `phase` | Evidence-inspection result and current business phase |
-| `RfqErrorDto` | `error`, `code` | Human diagnostic and optional machine code |
+| `RfqFailureDto` | `code`, `detail`, `reason`, `details` | Structured execution failure: machine code, diagnostic text, optional `FailureReason`, and optional local `RfqFailureDetails` (redacted/omitted on peer requester) |
+| `RfqErrorDto` | `error`, `code`, `reason`, `details` | HTTP error envelope: human diagnostic, optional machine code, optional `FailureReason`, and optional local `RfqFailureDetails` |
 
 `RfqExecutionDto.invoice` is the published ordinary BTC invoice in Buy and the
 original merchant invoice in Sell. `terms` becomes available after quoting;
@@ -526,10 +543,10 @@ an invoice in Sell can exist earlier.
 | --- | --- | --- |
 | `RfqSetMakerPolicyRequest` | `policy` | Optional new policy; `null` (or omission) disables quoting |
 | `RfqMakerPolicyResponse` | `enabled`, `policy` | Current enablement and active policy, nullable when disabled |
-| `RfqMakerPolicyDto` | `asset_rates`, `default_rate` | Per-asset map (defaults to empty) and optional fallback; input keys accept baid64 or hex, output uses baid64 |
-| `RfqAssetQuoteRateDto` | `buy_msat_per_rgb_unit`, `sell_msat_per_rgb_unit` | Buy is the requester Buy ask; Sell is the requester Sell bid. One can be zero; both zero is invalid |
+| `RfqMakerPolicyDto` | `asset_rates` | Explicit per-asset map (no fallback rate; `deny_unknown_fields` rejects legacy/unknown keys); input keys accept baid64 or 64-hex, output uses baid64 |
+| `RfqAssetQuoteRateDto` | `base_rgb_units`, `buy_msat`, `sell_msat` | Shared raw atomic RGB denominator (`> 0`, typically `10^precision`) and optional positive msat numerators per `base_rgb_units`. Omit or pass `null` to disable a direction (at least one side enabled; zero is invalid). Inverted spread is allowed; pricing uses checked `u128` `ceil_div` without GCD normalization |
 | `RfqMakerPolicyDto` | `carrier_msat`, `quote_ttl_ms`, `execution_window_ms` | Carrier and quote/start windows; carrier and quote TTL are positive, execution window covers quote TTL |
-| `RfqMakerPolicyDto` | `height_margin`, `final_cltv_delta`, `maker_cltv_delta` | Block constraints; maker delta must satisfy the LDK minimum 48; tested example uses final 40 / maker 144 |
+| `RfqMakerPolicyDto` | `height_margin`, `final_cltv_delta`, `maker_cltv_delta` | Block constraints; OpenAPI enforces `maker_cltv_delta >= 48` (LDK minimum); tested example uses final 40 / maker 144 |
 
 ### Query and pagination
 
@@ -569,6 +586,7 @@ known direction, role and phase values below.
 | `reconciliation` | `required`, `pending`, `outcome_unknown`, `resolved` |
 | `liquidity_admission` | `quote_budget` |
 | `fee_bearer` | `maker_btc` |
+| `reason` (`FailureReason`) | `policy_missing`, `ceiling`, `capacity`, `channel_unknown`, `identity`, `amount`, `window`, `no_route` |
 
 ### Error recovery
 
@@ -580,7 +598,7 @@ when locating an execution. Transport failures may have no HTTP response body.
 | --- | --- | --- | --- |
 | 400 | `invalid_argument` | Malformed JSON, missing required body fields or invalid RFQ decimal-string types | Correct encoding/form fields from [wire values](#wire-values), then resubmit the intended request. |
 | 400 | — (omitted) | Explicit path/ID/filter parsing or policy DTO conversion rejected by `bad_request` | Correct the ID, filter or asset encoding using `error` and [wire values](#wire-values). |
-| 400 | `quote_rejected` | Quote or policy violates pricing, capacity, identity or window constraints | Display the diagnostic; correct ceilings/policy/liquidity and request eligible terms again. |
+| 400 | `quote_rejected` | Quote or policy violates pricing, capacity, routing (`reason: "no_route"`), identity, ceiling or window constraints | Inspect `reason` (`FailureReason`) and local `details`; correct ceilings/policy/liquidity/route and request eligible terms again. |
 | 404 | `not_found` | Execution absent on the addressed node | Check selected node and identifier via the [identity checkpoint](#persisting-execution-id). |
 | 409 | `conflict` | Authorization or durable ownership conflicts | Inspect the recorded execution; use [reconciliation](#task-6-recovery) before choosing a new action. |
 | 409 | `phase_rejected` | Command refused by lifecycle or engine-state rules | Refresh state; cancel/replan only when eligible under [Task 6](#task-6-recovery). |
@@ -596,7 +614,28 @@ when locating an execution. Transport failures may have no HTTP response body.
 | 500 | `unknown` | Adapter fallback for an unrecognized future error-code variant | Display the diagnostic and involve the operator before another mutation. |
 
 If `code` is absent, display `error` and inspect the HTTP status and node logs.
-The error text is diagnostic; use the machine code for branching when available.
+The error text is diagnostic; use `code`, `reason` (`FailureReason`), and
+`details` (`RfqFailureDetails`) for structured handling when available.
+
+#### Structured failure details and wire redaction
+
+Both HTTP errors (`RfqErrorDto.details`) and execution records
+(`RfqExecutionDto.last_failure.details`) can carry an `RfqFailureDetails`
+discriminated union keyed by `kind` (all diagnostic `u64` fields are decimal
+strings; see `rfqError` in `examples/rfq-diagnostics.ts`):
+
+| `details.kind` | Fields | When emitted |
+| --- | --- | --- |
+| `tail_route_unavailable` | `payee`, `required_msat`, `max_path_count`, `hint_count`, `router_error`, `channels` (`TailChannelSnapshot[]`), `channels_truncated` | Maker could not find a BTC tail route for Sell (`reason: "no_route"`) |
+| `channel_capacity` | `channel_id`, `peer`, `usable`, `rgb_outbound`, `required_rgb?`, `inbound_capacity_msat`, `carrier_msat?`, `inbound_htlc_minimum_msat`, `inbound_htlc_maximum_msat?` | Edge channel capacity or carrier admission failed (`reason: "capacity"`) |
+| `ceiling_exceeded` | `field`, `quoted`, `ceiling` | Quoted amount exceeded a requester ceiling (`reason: "ceiling"`) |
+| `phase_transition` | `operation`, `expected`, `actual_phase`, `handshake`, `role`, `direction`, `has_terms`, `has_plan`, `prior_failure_code?`, `prior_failure_reason?`, `prior_failure_detail?` | Command refused by lifecycle or handshake state (`code: "phase_rejected"`) |
+
+> **Wire redaction:** Maker-side HTTP responses and `last_failure` records
+> include the full local `details` snapshot. When a failure is relayed over the
+> Lightning wire to a requester, the peer message is redacted to coarse `detail`
+> text with `details` omitted — maker channel balances and routing topology are
+> never leaked to external requesters.
 
 ### Event reference
 
