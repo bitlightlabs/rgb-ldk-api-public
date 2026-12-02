@@ -5,7 +5,7 @@
 | Reader | Reading path |
 | --- | --- |
 | Frontend integrator: Requester Buy/Sell UI | [Concept](#concept) → [Task 1: Client setup](#task-1-client) → [Task 2: Buy](#task-2-buy) or [Task 3: Sell](#task-3-sell) → [Task 5: Listing](#task-5-listing). Use [Reference](#reference) while implementing forms and responses. |
-| Maker operator | [Economics](#economics) → [Task 4: Maker policy](#task-4-policy) → [Task 5: Listing](#task-5-listing) → [Task 6: Recovery](#task-6-recovery). |
+| Maker operator | [RFQ maker setup guide](rfq-maker-guide.md) (end-to-end node, channels, liquidity, smoke test, and day-2 ops) → [Economics](#economics) → [Task 4: Maker policy](#task-4-policy) → [Task 5: Listing](#task-5-listing) → [Task 6: Recovery](#task-6-recovery). |
 | Troubleshooting and recovery | [Lifecycle and readiness](#lifecycle-and-readiness) → [Identity checkpoint](#persisting-execution-id) → [Task 6: Recovery](#task-6-recovery) → [Error recovery table](#error-recovery). |
 
 Wire definitions are pinned by [source.json](../generated/spec/source.json) to
@@ -322,8 +322,10 @@ operational fee/deadline limits. Read [policy fields](#policy-dtos) and
 #### Steps
 
 1. Optionally supply the startup policy with `rgbldkd run --rfq-maker-policy-config
-   policy.json` or `RGBLDKD_RFQ_MAKER_POLICY_CONFIG`. The file contains the bare
-   policy, uses 64-hex asset keys and JSON integers for its numeric amounts.
+   policy.json` or `RGBLDKD_RFQ_MAKER_POLICY_CONFIG`. The file holds the bare
+   `RfqMakerPolicyDto` object (no `{ policy: ... }` wrapper) using the same
+   schema as HTTP: baid64 or 64-hex asset keys, decimal strings for `u64`
+   fields, and JSON integers for `height_margin` and CLTV deltas.
 2. GET `/api/v1/rfq/maker/policy` to inspect the active policy.
 3. PUT that endpoint with `RfqSetMakerPolicyRequest`. HTTP uses the `{ policy: ... }`
    wrapper, baid64 or hex input asset keys, and decimal strings for `u64` values.

@@ -1439,6 +1439,31 @@ export interface RgbUtxosResponse {
   utxos: RgbUtxoDto[];
 }
 
+export interface RgbUtxosSplitOutputDto {
+  contract_id: string;
+  amount: U64String;
+  outpoint: string;
+  address: string;
+  value_sats: U64String;
+}
+
+export interface RgbUtxosSplitRequest {
+  rgb_input: RgbUtxosTopUpRgbInputDto;
+  l1_inputs?: RgbUtxosTopUpL1InputDto[];
+  output_value_sats: U64String;
+  change_address?: string;
+  fee_rate_sats_per_vb: number;
+}
+
+export interface RgbUtxosSplitResponse {
+  txid: string;
+  status: string;
+  old_outpoint: string;
+  outputs: RgbUtxosSplitOutputDto[];
+  change?: RgbUtxosTopUpChangeDto | null;
+  fee_sats: U64String;
+}
+
 export interface RgbUtxosSummaryResponse {
   utxos: RgbUtxoSummaryDto[];
 }

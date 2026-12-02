@@ -2998,7 +2998,7 @@
           "rfq"
         ],
         "summary": "Update or clear the active RFQ maker pricing policy",
-        "description": "Atomically replaces the live RFQ maker pricing policy, or clears it when policy is null.",
+        "description": "Atomically replaces the live RFQ maker pricing policy, or clears it when policy is null. maker_cltv_delta must be at least 48 blocks (LDK forwarding minimum); smaller values return 400 and preserve the active policy.",
         "operationId": "set_maker_policy",
         "requestBody": {
           "content": {
@@ -3857,7 +3857,7 @@
           "rgb-contracts"
         ],
         "summary": "Issue RGB contract",
-        "description": "Issues a new RGB contract using an imported issuer plus an RGB-wallet UTXO. Typical flow: `POST /rgb/issuers/import` -> fund the RGB wallet -> `POST /rgb/sync` -> `POST /rgb/contracts/issue`. If `utxo` is omitted, the node auto-selects a suitable RGB-wallet outpoint.",
+        "description": "Issues a new RGB contract using an imported issuer plus an RGB-wallet UTXO. Typical flow: `POST /rgb/issuers/import` -> fund the RGB wallet -> `POST /rgb/sync` -> `POST /rgb/contracts/issue`. If `utxo` is omitted, the node auto-selects an unreserved RGB-wallet outpoint that carries no RGB allocations and returns 409 when none exists. An explicit `utxo` that already carries RGB allocations or is reserved is rejected with 409: each contract needs its own UTXO.",
         "operationId": "rgb_contracts_issue",
         "requestBody": {
           "content": {
@@ -4210,7 +4210,7 @@
           "rgb-onchain"
         ],
         "summary": "Create RGB on-chain invoice",
-        "description": "Creates an RGB on-chain invoice using either witness-out or blinded beneficiary mode. Set `use_witness_utxo=true` when you want an explicit witness-output beneficiary in the invoice. Set `use_witness_utxo=false` for blinded invoices; if `blinding_utxo` is omitted in that mode, the node auto-selects an available RGB-wallet outpoint, so callers should usually run `POST /rgb/sync` first.",
+        "description": "Creates an RGB on-chain invoice using either witness-out or blinded beneficiary mode. Set `use_witness_utxo=true` when you want an explicit witness-output beneficiary in the invoice. Set `use_witness_utxo=false` for blinded invoices; if `blinding_utxo` is omitted in that mode, the node auto-selects an unreserved RGB-wallet outpoint that carries no RGB allocations and returns 409 when none exists (create one with `POST /rgb/utxos/fund`). An explicit `blinding_utxo` is rejected when it already carries a different contract.",
         "operationId": "rgb_onchain_invoice_create",
         "requestBody": {
           "content": {
@@ -4681,6 +4681,43 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RgbUtxosReserveResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/rgb/utxos/split": {
+      "post": {
+        "tags": [
+          "rgb-wallet"
+        ],
+        "summary": "Split a mixed-asset RGB UTXO",
+        "description": "Spends one confirmed, unlocked RGB UTXO that carries more than one contract and moves each contract, with its full amount, to its own new RGB-wallet output in a single transaction. The node generates the new addresses; the caller does not pick contracts and cannot split only some of them. At most 16 contracts per call. No invoice or consignment is produced. `l1_inputs` may be empty when the input's own BTC covers the new outputs and the fee; when `change_address` is omitted the node derives one. Typical flow: `POST /rgb/sync` -> `GET /rgb/utxos` (pick the input with `has_mixed_asset_allocations`) -> optionally `POST /wallet/sync` + `GET /wallet/utxos` (pick BTC inputs) -> `POST /rgb/utxos/split`.",
+        "operationId": "rgb_utxos_split",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RgbUtxosSplitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Mixed RGB UTXO split into one UTXO per contract",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RgbUtxosSplitResponse"
                 }
               }
             }
@@ -9449,7 +9486,8 @@
             "description": "Millisatoshis per RGB unit for requester Sell (`RgbToBtc`).",
             "pattern": "^[0-9]+$"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RfqBuyInvoiceDto": {
         "type": "object",
@@ -9644,15 +9682,16 @@
           "maker_cltv_delta": {
             "type": "integer",
             "format": "int32",
-            "description": "Maker hop CLTV expiry delta in blocks.",
-            "minimum": 0
+            "description": "Maker hop CLTV expiry delta in blocks; at least 48 (LDK forwarding minimum).",
+            "minimum": 48
           },
           "quote_ttl_ms": {
             "type": "string",
             "description": "Quote acceptance validity duration in milliseconds.",
             "pattern": "^[0-9]+$"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RfqMakerPolicyResponse": {
         "type": "object",
@@ -9858,7 +9897,8 @@
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RfqTermsDto": {
         "type": "object",
@@ -12016,6 +12056,124 @@
               "$ref": "#/components/schemas/RgbUtxoDto"
             },
             "description": "RGB spend-domain UTXOs with semantic and lock metadata."
+          }
+        }
+      },
+      "RgbUtxosSplitOutputDto": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "amount",
+          "outpoint",
+          "address",
+          "value_sats"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "RGB wallet address generated by the node for this output."
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Full amount of the contract that was on the input."
+          },
+          "contract_id": {
+            "type": "string",
+            "description": "Contract moved to this output."
+          },
+          "outpoint": {
+            "type": "string",
+            "description": "New RGB outpoint, formatted as `txid:vout`."
+          },
+          "value_sats": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        }
+      },
+      "RgbUtxosSplitRequest": {
+        "type": "object",
+        "required": [
+          "rgb_input",
+          "output_value_sats",
+          "fee_rate_sats_per_vb"
+        ],
+        "properties": {
+          "change_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ordinary BTC-wallet change address returned by `/wallet/address/new`. When omitted the\nnode derives a new BTC-wallet address."
+          },
+          "fee_rate_sats_per_vb": {
+            "type": "number",
+            "format": "float",
+            "description": "Positive fee rate in sat/vB."
+          },
+          "l1_inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RgbUtxosTopUpL1InputDto"
+            },
+            "description": "Ordinary BTC-wallet inputs that help pay for the new outputs and the fee. May be empty\nwhen the RGB input's own BTC value covers them."
+          },
+          "output_value_sats": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "BTC value of each new RGB output. One output is created per contract."
+          },
+          "rgb_input": {
+            "$ref": "#/components/schemas/RgbUtxosTopUpRgbInputDto",
+            "description": "Confirmed unlocked RGB input that carries more than one contract."
+          }
+        }
+      },
+      "RgbUtxosSplitResponse": {
+        "type": "object",
+        "required": [
+          "txid",
+          "status",
+          "old_outpoint",
+          "outputs",
+          "fee_sats"
+        ],
+        "properties": {
+          "change": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RgbUtxosTopUpChangeDto",
+                "description": "Ordinary BTC-wallet change output, if any."
+              }
+            ]
+          },
+          "fee_sats": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Network fee paid by the transaction in sats."
+          },
+          "old_outpoint": {
+            "type": "string",
+            "description": "Spent mixed RGB outpoint."
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RgbUtxosSplitOutputDto"
+            },
+            "description": "One new RGB output per contract."
+          },
+          "status": {
+            "type": "string",
+            "description": "Currently `broadcast` when the signed transaction has been handed to the broadcaster."
+          },
+          "txid": {
+            "type": "string",
+            "description": "Broadcast Bitcoin transaction id."
           }
         }
       },

@@ -530,7 +530,7 @@
 ### PUT `/api/v1/rfq/maker/policy`
 
 * **Summary:** Update or clear the active RFQ maker pricing policy
-* **Description:** Atomically replaces the live RFQ maker pricing policy, or clears it when policy is null.
+* **Description:** Atomically replaces the live RFQ maker pricing policy, or clears it when policy is null. maker_cltv_delta must be at least 48 blocks (LDK forwarding minimum); smaller values return 400 and preserve the active policy.
 * **Request Body:** `RfqSetMakerPolicyRequest`
 * **Response (200):** `RfqMakerPolicyResponse`
 * **Response (400):** `RfqErrorDto`
@@ -648,7 +648,7 @@
 ### POST `/api/v1/rgb/contracts/issue`
 
 * **Summary:** Issue RGB contract
-* **Description:** Issues a new RGB contract using an imported issuer plus an RGB-wallet UTXO. Typical flow: `POST /rgb/issuers/import` -> fund the RGB wallet -> `POST /rgb/sync` -> `POST /rgb/contracts/issue`. If `utxo` is omitted, the node auto-selects a suitable RGB-wallet outpoint.
+* **Description:** Issues a new RGB contract using an imported issuer plus an RGB-wallet UTXO. Typical flow: `POST /rgb/issuers/import` -> fund the RGB wallet -> `POST /rgb/sync` -> `POST /rgb/contracts/issue`. If `utxo` is omitted, the node auto-selects an unreserved RGB-wallet outpoint that carries no RGB allocations and returns 409 when none exists. An explicit `utxo` that already carries RGB allocations or is reserved is rejected with 409: each contract needs its own UTXO.
 * **Request Body:** `RgbContractsIssueRequest`
 * **Response (200):** `RgbContractsIssueResponse`
 
@@ -714,7 +714,7 @@
 ### POST `/api/v1/rgb/onchain/invoice/create`
 
 * **Summary:** Create RGB on-chain invoice
-* **Description:** Creates an RGB on-chain invoice using either witness-out or blinded beneficiary mode. Set `use_witness_utxo=true` when you want an explicit witness-output beneficiary in the invoice. Set `use_witness_utxo=false` for blinded invoices; if `blinding_utxo` is omitted in that mode, the node auto-selects an available RGB-wallet outpoint, so callers should usually run `POST /rgb/sync` first.
+* **Description:** Creates an RGB on-chain invoice using either witness-out or blinded beneficiary mode. Set `use_witness_utxo=true` when you want an explicit witness-output beneficiary in the invoice. Set `use_witness_utxo=false` for blinded invoices; if `blinding_utxo` is omitted in that mode, the node auto-selects an unreserved RGB-wallet outpoint that carries no RGB allocations and returns 409 when none exists (create one with `POST /rgb/utxos/fund`). An explicit `blinding_utxo` is rejected when it already carries a different contract.
 * **Request Body:** `RgbOnchainInvoiceCreateRequest`
 * **Response (200):** `RgbOnchainInvoiceResponse`
 
@@ -797,6 +797,13 @@
 * **Description:** Temporarily marks an RGB-wallet outpoint unavailable for other flows. Use this around multi-step caller-driven sequences when you first select an outpoint from `GET /rgb/utxos` and need it to stay stable until a later operation. If `outpoint` is omitted, the node auto-selects one available RGB-wallet UTXO.
 * **Request Body:** `RgbUtxosReserveRequest`
 * **Response (200):** `RgbUtxosReserveResponse`
+
+### POST `/api/v1/rgb/utxos/split`
+
+* **Summary:** Split a mixed-asset RGB UTXO
+* **Description:** Spends one confirmed, unlocked RGB UTXO that carries more than one contract and moves each contract, with its full amount, to its own new RGB-wallet output in a single transaction. The node generates the new addresses; the caller does not pick contracts and cannot split only some of them. At most 16 contracts per call. No invoice or consignment is produced. `l1_inputs` may be empty when the input's own BTC covers the new outputs and the fee; when `change_address` is omitted the node derives one. Typical flow: `POST /rgb/sync` -> `GET /rgb/utxos` (pick the input with `has_mixed_asset_allocations`) -> optionally `POST /wallet/sync` + `GET /wallet/utxos` (pick BTC inputs) -> `POST /rgb/utxos/split`.
+* **Request Body:** `RgbUtxosSplitRequest`
+* **Response (200):** `RgbUtxosSplitResponse`
 
 ### GET `/api/v1/rgb/utxos/summary`
 

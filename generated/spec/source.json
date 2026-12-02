@@ -1,7 +1,7 @@
 {
   "api_version": "v1",
-  "generated_at_utc": "2026-11-26T06:24:13Z",
-  "node_commit": "d1e9e250e8049cbb17bfd74fad1346847c69015f",
+  "generated_at_utc": "2026-12-01T15:15:02Z",
+  "node_commit": "191edde0bfe465b5875f16110624c7374133fb21",
   "node_package_version": "0.7.0-bitlight.7",
   "node_repo": "bitlightlabs/rgb-ldk-node",
   "schema_enrichments": [

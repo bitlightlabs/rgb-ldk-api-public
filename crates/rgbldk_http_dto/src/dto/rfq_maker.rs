@@ -12,6 +12,7 @@ use super::serde_u64_decimal_string;
 /// Per-asset bid/ask quote rate in millisatoshis per single RGB unit.
 #[derive(Debug, Clone, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
 #[non_exhaustive]
+#[serde(deny_unknown_fields)]
 pub struct RfqAssetQuoteRateDto {
 	/// Millisatoshis per RGB unit for requester Buy (`BtcToRgb`).
 	#[serde(with = "serde_u64_decimal_string")]
@@ -26,6 +27,7 @@ pub struct RfqAssetQuoteRateDto {
 /// Maker pricing policy supporting per-asset bid/ask rates and an optional fallback rate.
 #[derive(Debug, Clone, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
 #[non_exhaustive]
+#[serde(deny_unknown_fields)]
 pub struct RfqMakerPolicyDto {
 	/// Per-asset bid/ask quote rates keyed by RGB contract id (baid64 `contract:...` or 64-char hex on input; baid64 on output).
 	#[serde(default)]
@@ -49,7 +51,8 @@ pub struct RfqMakerPolicyDto {
 	pub height_margin: u32,
 	/// Final hop CLTV expiry delta in blocks.
 	pub final_cltv_delta: u16,
-	/// Maker hop CLTV expiry delta in blocks.
+	/// Maker hop CLTV expiry delta in blocks; at least 48 (LDK forwarding minimum).
+	#[schema(minimum = 48)]
 	pub maker_cltv_delta: u16,
 }
 
@@ -66,6 +69,7 @@ pub struct RfqMakerPolicyResponse {
 /// Request body to atomically update or clear (`policy: null`) the active maker pricing policy.
 #[derive(Debug, Clone, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
 #[non_exhaustive]
+#[serde(deny_unknown_fields)]
 pub struct RfqSetMakerPolicyRequest {
 	/// New maker pricing policy, or `null` to disable maker quoting.
 	#[serde(default)]

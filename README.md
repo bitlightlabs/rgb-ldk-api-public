@@ -9,6 +9,8 @@ for RFQ and swaps.
 
 - [RFQ frontend integration guide](docs/rfq-frontend-guide.md): maker policy hot updates,
   Buy/Sell flows, cursor pagination, events, and recovery.
+- [RFQ maker setup guide](docs/rfq-maker-guide.md): end-to-end maker node setup,
+  RGB/BTC channel topology, liquidity, pricing policy, smoke test, and day-2 operations.
 - [TypeScript RFQ examples](examples/rfq.ts) and [RFQ type checks](examples/rfq.typecheck.ts).
 - [Swap frontend integration guide](docs/swap-frontend-guide.md): quote confirmation,
   execution identifiers, routes, fees, recovery, errors, and migration.
